@@ -17,7 +17,7 @@ from django.views.generic import View
 
 from apps.core.encrypted_values import MalformedPayloadError, decode_json
 from apps.core.errors import ApplicationError
-from apps.core.key_scope import request_data_key
+from apps.core.key_scope import request_data_key, request_search_key
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
 from apps.core.selection_labels import (
     category_label,
@@ -36,6 +36,7 @@ from apps.reconciliation.services import queue_match_ids
 
 from .forms import MergeForm, ObservationCorrectionForm, ReviewActionForm
 from .models import ImportedObservation
+from .overlap import possible_repeat
 from .queue import QueueFilter, review_queue
 from .reprocessing import latest_run, request_reprocess
 from .review import (
@@ -126,6 +127,7 @@ class ObservationReviewView(LoginRequiredMixin, View):
                 {
                     "observation": observation,
                     "values": decrypted,
+                    "repeat": possible_repeat(observation, decrypted.amount, data_key),
                     "region": _region(decrypted.source_region),
                     "financial_account_label": (
                         financial_account_label(
@@ -220,7 +222,7 @@ def _image_path(document: SourceDocument) -> Any:
         return None
     for suffix in IMAGE_CONTENT_TYPES:
         candidate = directory / f"original{suffix}"
-        if candidate.is_file():
+        if not candidate.is_symlink() and candidate.is_file():
             return candidate
     return None
 
@@ -276,6 +278,7 @@ class ObservationActionView(LoginRequiredMixin, View):
             data_key=_data_key(request),
             key_version=_key_version(request),
             corrections=corrections,
+            search_key=request_search_key(request) if "merchant" in corrections else None,
         )
         messages.success(request, "The correction was saved.")
 
@@ -288,9 +291,11 @@ class ObservationActionView(LoginRequiredMixin, View):
             observation.pk,
             user=request.user,
             data_key=_data_key(request),
+            key_version=_key_version(request),
             financial_account=form.cleaned_data.get("financial_account"),
             transaction_type=form.cleaned_data.get("transaction_type") or None,
             confirmed=bool(form.cleaned_data.get("confirmed")),
+            allow_repeat=request.POST.get("allow_repeat") == "1",
         )
         messages.success(request, "The transaction was recorded.")
 

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from django.utils import timezone
+
 from apps.core.key_scope import worker_data_key_scope
 from apps.ocr.pipeline import OcrPipelineError, execute_document_ocr
 
 from .cleanup import cleanup_document_storage
 from .models import ProcessingJob, SourceDocument
+from .retry import is_retryable_error
 from .services import JobHandler, NonRetryableJobError, RetryableJobError, register_handler
 from .state import transition_document
 from .storage import safe_document_path
@@ -40,6 +43,7 @@ def process_document_job(job: ProcessingJob) -> None:
 
 
 def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
+    retrying = False
     try:
         if document.processing_status != SourceDocument.Status.VALIDATING:
             transition_document(document.pk, user=job.user, status=SourceDocument.Status.VALIDATING)
@@ -69,20 +73,8 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
         transition_document(
             document.pk, user=job.user, status=SourceDocument.Status.READY_FOR_REVIEW
         )
-    except DocumentPipelineError as exc:
-        current = SourceDocument.objects.get(pk=document.pk)
-        if current.processing_status == SourceDocument.Status.DELETED:
-            return
-        if current.processing_status != SourceDocument.Status.FAILED:
-            transition_document(
-                document.pk,
-                user=job.user,
-                status=SourceDocument.Status.FAILED,
-                error_code=exc.code,
-                error_message=str(exc),
-            )
-        raise
-    except NonRetryableJobError as exc:
+    except (DocumentPipelineError, NonRetryableJobError) as exc:
+        retrying = is_retryable_error(exc.code) and job.attempt_count < job.max_attempts
         current = SourceDocument.objects.get(pk=document.pk)
         if current.processing_status == SourceDocument.Status.DELETED:
             return
@@ -109,7 +101,16 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
             )
         raise
     finally:
-        cleanup_document_storage(document.pk, document.temporary_path)
+        now = timezone.now()
+        expired = document.retention_deadline and document.retention_deadline <= now
+        if (
+            not retrying
+            and (document.retention_policy == SourceDocument.RetentionPolicy.IMMEDIATE or expired)
+            and cleanup_document_storage(document.pk, document.temporary_path)
+        ):
+            SourceDocument.objects.filter(pk=document.pk, original_deleted_at=None).update(
+                original_deleted_at=now
+            )
 
 
 # Keep a named handler type available to integration checks that inspect the registry.

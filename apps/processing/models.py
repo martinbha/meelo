@@ -101,6 +101,7 @@ class SourceDocument(EncryptedFieldsMixin, models.Model):
     retention_policy = models.CharField(
         max_length=16, choices=RetentionPolicy.choices, default=RetentionPolicy.IMMEDIATE
     )
+    statement_month = models.DateField(blank=True, null=True)
     retention_deadline = models.DateTimeField(blank=True, null=True)
 
     class Meta:

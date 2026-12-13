@@ -39,6 +39,7 @@ from .activity import account_activity, instrument_activity
 from .breakdown import category_breakdown, merchant_breakdown, reconciles
 from .forms import ExportRequestForm
 from .models import TransactionExport
+from .monthly import monthly_context
 from .overview import period_overview
 from .services import available_exports, create_export, delete_export, read_export
 from .spending import month_bounds, monthly_spending
@@ -243,6 +244,9 @@ class OverviewReportView(LoginRequiredMixin, View):
             request,
             self.template_name,
             {
+                **monthly_context(
+                    request.user, start, end, currency, data_key, overview.net_spending_minor
+                ),
                 "overview": overview,
                 "figures": overview.figures(),
                 "year": year,

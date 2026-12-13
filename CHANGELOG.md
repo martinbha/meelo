@@ -2,9 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Track monthly spending from KB Kookmin, Hyundai and Samsung card screenshots with batch uploads, automatic categorization, duplicate warnings and category budgets ([#422](https://github.com/martinbha/meelo/pull/422)).
+
 ### Security
 
 - Run offline OCR within the worker memory budget using patched runtime dependencies ([#415](https://github.com/martinbha/meelo/pull/415)).
+
+### Fixed
+
+- Preserve decrypted values and search indexes when editing transaction drafts ([#414](https://github.com/martinbha/meelo/pull/414)).
 
 ## 0.1.0 — 2026-08-20
 

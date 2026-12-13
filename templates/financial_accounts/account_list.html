@@ -8,6 +8,7 @@
     <p class="field-help">
       Balances are derived from the ledger, not read from a screenshot.
     </p>
+    <p><a href="{% url 'financial-account-new' %}">Add account</a></p>
     {% if rows %}
       <table>
         <thead>
@@ -16,7 +17,7 @@
         <tbody>
           {% for row in rows %}
             <tr {% if not row.account.is_active %}class="inactive"{% endif %}>
-              <td><a href="{% url 'financial-account-detail' row.account.pk %}">{{ row.name }}</a></td>
+              <td><a href="{% url 'financial-account-detail' row.account.pk %}">{{ row.name }}</a> · <a href="{% url 'financial-account-edit' row.account.pk %}">Edit</a></td>
               <td>{{ row.institution }}</td>
               <td>{{ row.account.get_account_type_display }}</td>
               <td>

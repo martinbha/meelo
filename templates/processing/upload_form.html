@@ -5,10 +5,11 @@
 {% block content %}
   <section aria-labelledby="upload-heading">
     <h1 id="upload-heading">Upload screenshot</h1>
+    <p>Select one or more images. Choose a retention period to compare images with extracted rows or rerun recognition.</p>
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
       {{ form.as_p }}
-      <button type="submit">Queue screenshot</button>
+      <button type="submit">Queue screenshots</button>
     </form>
   </section>
 {% endblock %}

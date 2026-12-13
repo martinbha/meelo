@@ -110,7 +110,9 @@
             {% endif %}
           </dl>
 
-          {% if row.observation.is_open or row.observation.review_status == "corrected" %}
+          {% if row.observation.canonical_transaction_id %}
+            <p class="row-resolved">Recorded as a transaction. <a href="{% url 'transaction-category' row.observation.canonical_transaction_id %}">Review category</a></p>
+          {% elif row.observation.is_open or row.observation.review_status == "corrected" %}
             <details class="row-edit">
               <summary>Correct fields</summary>
               <form method="post"
@@ -133,6 +135,14 @@
                     This row is low confidence or its amount is disputed — confirm to accept.
                   </label>
                 {% endif %}
+                {% if row.repeat %}
+                  <label class="confirm-required"><input type="checkbox" name="allow_repeat" value="1" required>
+                    Possible duplicate. Check only if this is a separate transaction. Reject the row if it is a duplicate.
+                  </label>
+                {% endif %}
+                {% if not row.observation.financial_account_guess_id and not row.observation.payment_instrument_guess_id %}
+                  <p>Select an account or card under Correct fields before accepting.</p>
+                {% endif %}
                 <button type="submit">Accept</button>
               </form>
               <form method="post"
@@ -142,8 +152,6 @@
                 <button type="submit" class="destructive">Reject</button>
               </form>
             </div>
-          {% elif row.observation.canonical_transaction_id %}
-            <p class="row-resolved">Recorded as a transaction.</p>
           {% elif row.observation.merged_into_id %}
             <p class="row-resolved">Merged into another row.</p>
           {% endif %}

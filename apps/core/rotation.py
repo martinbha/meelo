@@ -122,7 +122,7 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
     ),
     EncryptedModel(
         "categorization.Category",
-        ("name_encrypted",),
+        ("name_encrypted", "monthly_budget_encrypted"),
     ),
     EncryptedModel(
         "categorization.MerchantAlias",

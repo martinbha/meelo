@@ -52,22 +52,10 @@ SPECIFICATION_ROUTES: tuple[SpecificationRoute, ...] = (
     SpecificationRoute("/logout/", "logout"),
     SpecificationRoute("/account/security/", "account-security"),
     SpecificationRoute("/accounts/", "financial-account-list"),
-    SpecificationRoute(
-        "/accounts/new/",
-        "financial-account-new",
-        redirects_to="financial-account-list",
-        note="Creation is #183. Redirecting to the list is better than a 404: "
-        "somebody following the specification's own route table lands somewhere "
-        "that shows them their accounts and says what is missing.",
-    ),
+    SpecificationRoute("/accounts/new/", "financial-account-new"),
     SpecificationRoute("/accounts/<uuid>/", "financial-account-detail"),
     SpecificationRoute("/instruments/", "instrument-list"),
-    SpecificationRoute(
-        "/instruments/new/",
-        "instrument-new",
-        redirects_to="instrument-list",
-        note="Creation is #185.",
-    ),
+    SpecificationRoute("/instruments/new/", "instrument-new"),
     SpecificationRoute("/instruments/<uuid>/", "instrument-detail"),
     SpecificationRoute("/uploads/", "upload-list"),
     SpecificationRoute("/uploads/new/", "upload-new"),

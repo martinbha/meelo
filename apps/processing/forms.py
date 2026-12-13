@@ -11,19 +11,38 @@ from .overrides import institution_choices
 from .validation import validate_uploaded_file
 
 
+class ScreenshotInput(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class ScreenshotsField(forms.FileField):
+    widget = ScreenshotInput
+
+    def clean(self, data: Any, initial: Any = None) -> list[Any]:
+        files = data if isinstance(data, list) else [data]
+        if not files:
+            raise forms.ValidationError("Choose a screenshot.")
+        return [forms.FileField.clean(self, file, initial) for file in files]
+
+
 class ScreenshotUploadForm(forms.Form):
-    screenshot = forms.FileField(label="Screenshot", allow_empty_file=False)
+    screenshot = ScreenshotsField(label="Screenshots", allow_empty_file=False)
+    statement_month = forms.DateField(
+        required=False,
+        input_formats=["%Y-%m"],
+        widget=forms.DateInput(format="%Y-%m", attrs={"type": "month"}),
+        help_text="Optional. Use the billing month for historical screenshots with partial dates.",
+    )
     retention_policy = forms.ChoiceField(
         choices=SourceDocument.RetentionPolicy.choices,
         initial=SourceDocument.RetentionPolicy.IMMEDIATE,
     )
 
     def clean_screenshot(self) -> Any:
-        if len(self.files.getlist("screenshot")) != 1:
-            raise forms.ValidationError("Upload exactly one screenshot at a time.")
         uploaded = self.cleaned_data["screenshot"]
         try:
-            validate_uploaded_file(uploaded)
+            for file in uploaded:
+                validate_uploaded_file(file)
         except ApplicationError as exc:
             raise forms.ValidationError(exc.public_message) from exc
         except Exception as exc:

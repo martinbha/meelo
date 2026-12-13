@@ -122,3 +122,8 @@ allows — a choices class may hold more, never fewer:
   rather than enumerating it.
 - `ImportedObservation.Direction` and `Category.CategoryType` are not enumerated
   in section 6 at all; their values come from 15.3 and section 18.
+
+## Monthly card tracking
+
+- `SourceDocument.statement_month` stores an optional billing month to resolve dates on historical screenshots. The first day represents the month.
+- `Category.monthly_budget_encrypted` stores the optional recurring category limit and its currency in one encrypted money field. The dashboard compares it with net spending in that currency.

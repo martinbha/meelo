@@ -7,6 +7,7 @@ from .base import InstitutionParser, InstitutionProfile
 from .hyundai_card import HyundaiCardParser
 from .kakao_bank import KakaoBankParser
 from .kb_bank import KbBankParser
+from .kb_card import KbCardParser
 from .samsung_card import SamsungCardParser
 from .shinhan_bank import ShinhanBankParser
 from .toss_bank import TossBankParser
@@ -16,6 +17,7 @@ INSTITUTION_PARSER_CLASSES: tuple[type[InstitutionParser], ...] = (
     HyundaiCardParser,
     KakaoBankParser,
     KbBankParser,
+    KbCardParser,
     SamsungCardParser,
     ShinhanBankParser,
     TossBankParser,
@@ -35,6 +37,7 @@ __all__ = [
     "InstitutionProfile",
     "KakaoBankParser",
     "KbBankParser",
+    "KbCardParser",
     "SamsungCardParser",
     "ShinhanBankParser",
     "TossBankParser",

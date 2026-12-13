@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Any
 
 from django.conf import settings
@@ -36,6 +37,7 @@ def create_uploaded_document(
     *,
     user: Any,
     uploaded_file: Any,
+    statement_month: date | None = None,
     retention_policy: str = SourceDocument.RetentionPolicy.IMMEDIATE,
 ) -> SourceDocument:
     validated = validate_uploaded_file(uploaded_file)
@@ -68,6 +70,7 @@ def create_uploaded_document(
                 temporary_path=str(path),
                 processing_status=SourceDocument.Status.QUEUED,
                 retention_policy=retention_policy,
+                statement_month=statement_month,
                 retention_deadline=deadline,
             )
             ProcessingJob.objects.create(

@@ -10,7 +10,9 @@
       <ul>
         {% for transaction in transactions %}
           <li>
-            {{ transaction.occurred_at }} · {{ transaction.transaction_type }}
+            {{ transaction.occurred_at }} · {{ transaction.transaction_type }} · {{ transaction.display_merchant }} · {{ transaction.display_amount.format }} · {{ transaction.display_category }} · {{ transaction.display_card }}
+            · <a href="{% url 'transaction-detail' transaction.pk %}">Details</a>
+            · <a href="{% url 'transaction-category' transaction.pk %}">Categorize</a>
             · <a href="{% url 'transaction-edit' transaction.pk %}">Edit</a>
             · <a href="{% url 'transaction-delete' transaction.pk %}">Delete</a>
           </li>

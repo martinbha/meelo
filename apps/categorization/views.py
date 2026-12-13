@@ -116,16 +116,14 @@ class CategoryCorrectionView(LoginRequiredMixin, View):
                 # A scope this transaction cannot support — a card rule with no
                 # card — is simply not offered a preview.
                 continue
-        return {"transaction": transaction, "form": form, "previews": previews}
+        return {
+            "transaction": transaction,
+            "form": form,
+            "previews": previews,
+        }
 
 
 class CategoryListView(LoginRequiredMixin, View):
-    """The category tree, at the path specification section 24 names.
-
-    Read-only. Creating, renaming, and re-parenting categories is #186; this is
-    the part that can be built from what exists, which is the list itself.
-    """
-
     template_name = "categorization/category_list.html"
 
     def get(self, request: HttpRequest) -> HttpResponse:

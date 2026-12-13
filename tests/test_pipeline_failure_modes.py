@@ -77,7 +77,9 @@ def test_image_decode_failure_is_terminally_recorded(worker_user: Any) -> None:
     assert not path.exists()
 
 
-def test_ocr_failure_leaves_no_partial_run_or_file(worker_user: Any, monkeypatch: Any) -> None:
+def test_transient_ocr_failure_preserves_file_until_retry(
+    worker_user: Any, monkeypatch: Any
+) -> None:
     document, job, _ = _queued_document(worker_user, filename="original.png")
     path = Path(document.temporary_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,6 +100,15 @@ def test_ocr_failure_leaves_no_partial_run_or_file(worker_user: Any, monkeypatch
     assert job.status == ProcessingJob.Status.QUEUED
     assert document.processing_attempt_count == 1
     assert document.next_processing_attempt_at == job.available_at
+    assert path.read_bytes() == image.getvalue()
+    from django.utils import timezone
+
+    job.available_at = timezone.now()
+    job.save(update_fields=["available_at"])
+    monkeypatch.setattr("apps.processing.pipeline.execute_document_ocr", lambda **kwargs: None)
+    assert process_one_job()
+    document.refresh_from_db()
+    assert document.processing_status == SourceDocument.Status.READY_FOR_REVIEW
     assert not path.exists()
     assert not path.parent.exists()
 
