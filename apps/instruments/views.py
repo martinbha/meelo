@@ -1,7 +1,4 @@
-"""The cards and other payment instruments, at the paths section 24 names.
-
-Read-only for now. Creating instruments and mapping them to accounts is #185.
-"""
+"""Owner-scoped list and detail pages."""
 
 from __future__ import annotations
 

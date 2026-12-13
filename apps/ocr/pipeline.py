@@ -227,6 +227,7 @@ def parse_ocr_runs(
         manual_source_override=override,
         # The upload moment and the user's time zone date every relative and
         # partial row on the screen.
+        statement_month=document.statement_month,
         uploaded_at=document.uploaded_at,
         time_zone=str(settings.TIME_ZONE),
     )

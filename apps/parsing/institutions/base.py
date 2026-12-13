@@ -270,6 +270,15 @@ class InstitutionParser(ScreenshotParser):
         # on the header row, not on the row whose direction depends on it.
         source_type = self.detect_source_type(document, haystack)
         context = self.date_context(document, tokens)
+        # Bills can be issued before the due date. Treat the upload month as
+        # an anchor for statements only when no stronger dating evidence exists.
+        if (
+            source_type == "credit_card_statement"
+            and context is not None
+            and not context.statement_month
+            and not context.surrounding_dates
+        ):
+            context = replace(context, statement_month=context.local_today.replace(day=1))
         candidate_rows = [row for row in grouped if not self.is_chrome_row(row)]
         if source_type in self.profile.single_transaction_source_types:
             candidate_rows = self.merge_rows(candidate_rows)
@@ -284,8 +293,10 @@ class InstitutionParser(ScreenshotParser):
                 failures.append((row, f"{type(error).__name__}: {error}"))
                 continue
             if extracted.has_transaction_signal:
+                if header_suffix and not extracted.instrument_suffix:
+                    extracted = replace(extracted, instrument_suffix=header_suffix)
                 fields.append(extracted)
-            elif header_suffix is None and extracted.instrument_suffix is not None:
+            elif extracted.instrument_suffix is not None:
                 # The account or card header names the instrument every row
                 # below it belongs to.
                 header_suffix = extracted.instrument_suffix
@@ -320,7 +331,6 @@ class InstitutionParser(ScreenshotParser):
                 item,
                 direction,
                 validation,
-                header_suffix,
                 source_type=source_type,
             )
             for item, direction, validation in zip(fields, directions, validations, strict=True)
@@ -338,14 +348,9 @@ class InstitutionParser(ScreenshotParser):
         if len(totals) != 1:
             return None
         summary = totals[0]
-        if (
-            document.statement_month is None
-            or summary.occurred_on is None
-            or summary.amount_minor is None
-            or summary.currency is None
-        ):
+        if summary.occurred_on is None or summary.amount_minor is None or summary.currency is None:
             return None
-        period_start = document.statement_month.replace(day=1)
+        period_start = (document.statement_month or summary.occurred_on).replace(day=1)
         period_end = period_start.replace(day=monthrange(period_start.year, period_start.month)[1])
         line_items = tuple(item for item in observations if item is not summary)
         return ParsedStatement(
@@ -479,6 +484,19 @@ class InstitutionParser(ScreenshotParser):
         context: DateContext | None,
     ) -> RowFields:
         resolved_date = self._resolve_row_date(row, context)
+        # Mask characters can disappear in OCR. Restrict a bare -1234 suffix
+        # to an undated issuer header, never a dated refund or ordinary amount.
+        if (
+            self.profile.default_source_type == "card_transaction_list"
+            and resolved_date.value is None
+            and len(row) > 1
+            and re.fullmatch(r"[*•·]?-[0-9]{4}", row[-1].text)
+            and any(
+                marker in _folded(" ".join(t.text for t in row[:-1]))
+                for marker in self.profile.institution_markers
+            )
+        ):
+            row = (*row[:-1], replace(row[-1], text="****" + row[-1].text))
         amounts, balance, consumed = self._classify_amounts(row)
         amount_index, amount = amounts[0] if amounts else (None, None)
         suffix, suffix_index = self._instrument_suffix(row)
@@ -625,6 +643,9 @@ class InstitutionParser(ScreenshotParser):
         match = INSTALLMENT_RE.search(joined)
         if match is None:
             return None, indices
+        indices.update(
+            i for i, token in enumerate(row) if INSTALLMENT_RE.fullmatch(_clean(token.text))
+        )
         months = int(match.group(1))
         return (months, indices) if months >= 1 else (None, indices)
 

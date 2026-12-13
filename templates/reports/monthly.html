@@ -1,0 +1,30 @@
+{% if previous_month %}
+  <h2>Monthly comparison</h2>
+  <p>Net spending in {{ previous_month|date:"F Y" }} was {{ previous_net.format }}. Change this month was {{ change.format }}.</p>
+  <h2>Spending by category</h2>
+  <table><thead><tr><th>Category</th><th>Transactions</th><th>Net spending</th></tr></thead>
+    <tbody>{% for line, amount in category_totals %}
+      <tr><th><a href="{% url 'transaction-list' %}?category={{ line.key|default:'none' }}&amp;month={{ start|date:'Y-m' }}&amp;currency={{ currency|urlencode }}">{{ line.label }}</a></th><td>{{ line.transaction_count }}</td><td>{{ amount.format }}</td></tr>
+    {% empty %}<tr><td colspan="3">No spending recorded.</td></tr>{% endfor %}</tbody>
+  </table>
+  <h2>Spending by card</h2>
+  {% for line, amount in card_totals %}<p>{{ line.label }} · {{ amount.format }}</p>{% empty %}<p>No card activity.</p>{% endfor %}
+  <h2>Category budgets</h2>
+  {% for name, spent, limit, remaining in budgets %}
+    <p>{{ name }} · {{ spent.format }} of {{ limit.format }} · {{ remaining.format }} remaining</p>
+  {% empty %}<p><a href="{% url 'category-list' %}">Set a monthly limit on an expense category</a></p>{% endfor %}
+  {% if recurring %}
+    <h2>Possible subscriptions</h2>
+    <p>Same amount charged near the same day for three months.</p>
+    {% for name, amount in recurring %}<p>{{ name }} · {{ amount.format }}</p>{% endfor %}
+  {% endif %}
+  {% if schedules %}
+    <h2>Estimated installments over the next 12 months</h2>
+    <p>Assumes equal payments starting in the purchase month, without interest. Verify the full purchase amount and dates with your issuer. Estimates are excluded from spending totals.</p>
+    {% for name, payments in schedules %}
+      <details><summary>{{ name }}</summary>
+        {% for month, amount in payments %}<p>{{ month|date:"F Y" }} · {{ amount.format }}</p>{% endfor %}
+      </details>
+    {% endfor %}
+  {% endif %}
+{% endif %}

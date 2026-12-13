@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,6 +119,38 @@ def _value(data: dict[str, list[Any]], key: str, index: int, default: Any = 0) -
     return values[index] if index < len(values) else default
 
 
+def _join_korean_words(tokens: list[OcrToken]) -> tuple[OcrToken, ...]:
+    """Reassemble adjacent syllables Tesseract emits as separate TSV words."""
+    result: list[OcrToken] = []
+    for token in tokens:
+        if result:
+            previous = result[-1]
+            a, b = previous.bounding_box, token.bounding_box
+            same_line = previous.hierarchy[:4] == token.hierarchy[:4]
+            near = b.left - a.left >= 0 and b.left - a.right <= 0.55 * max(
+                a.bottom - a.top, b.bottom - b.top
+            )
+            word = re.fullmatch("[가-힣]+", previous.text) and re.fullmatch("[가-힣]+", token.text)
+            unit = re.fullmatch(r"[+-]?[0-9,]+", previous.text) and token.text in {
+                "원",
+                "개",
+                "개월",
+            }
+            month = re.fullmatch(r"[0-9]+개", previous.text) and token.text == "월"
+            if same_line and near and (word or unit or month):
+                result[-1] = OcrToken(
+                    previous.text + token.text,
+                    min(previous.confidence, token.confidence),
+                    BoundingBox(
+                        a.left, min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom)
+                    ),
+                    previous.hierarchy,
+                )
+                continue
+        result.append(token)
+    return tuple(result)
+
+
 def _tokens(data: dict[str, list[Any]]) -> tuple[OcrToken, ...]:
     tokens: list[OcrToken] = []
     for index, raw_text in enumerate(data.get("text", [])):
@@ -141,7 +174,7 @@ def _tokens(data: dict[str, list[Any]]) -> tuple[OcrToken, ...]:
                 hierarchy=hierarchy,
             )
         )
-    return tuple(tokens)
+    return _join_korean_words(tokens)
 
 
 class TesseractOcrEngine(OcrEngine):

@@ -20,9 +20,13 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.utils import timezone
 
-from apps.categorization.engine import CategorySource
+from apps.categorization.engine import CategorySource, classify
 from apps.categorization.models import Category
-from apps.categorization.normalization import display_merchant
+from apps.categorization.normalization import (
+    display_merchant,
+    merchant_blind_index,
+    normalize_merchant,
+)
 from apps.core import metrics
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError, InvalidRequestError
@@ -36,6 +40,7 @@ from apps.transactions.models import CanonicalTransaction
 from apps.transactions.money import store_money
 
 from .models import ImportedObservation
+from .overlap import possible_repeat
 from .risk import HIGH_RISK_THRESHOLD
 from .services import rescore_observation
 
@@ -192,6 +197,7 @@ def correct_observation(
     data_key: bytes,
     key_version: int,
     corrections: Mapping[str, Any],
+    search_key: bytes | None = None,
 ) -> ImportedObservation:
     """Apply reviewer corrections, keeping a record of what was changed.
 
@@ -226,6 +232,31 @@ def correct_observation(
     if not changed:
         return observation
 
+    if (
+        "payment_instrument_guess" in changed
+        and observation.payment_instrument_guess is not None
+        and "financial_account_guess" not in changed
+    ):
+        observation.financial_account_guess = observation.payment_instrument_guess.financial_account
+        changed.append("financial_account_guess")
+    if "merchant" in changed:
+        if "category_guess" not in changed and "category_guess" not in (
+            observation.corrected_fields or []
+        ):
+            observation.category_guess = None
+        merchant = str(corrections["merchant"] or "")
+        try:
+            normalized = normalize_merchant(merchant)
+        except InvalidRequestError:
+            normalized = ""
+        observation.encrypt_fields(
+            {"merchant_normalized_encrypted": normalized}, key=data_key, key_version=key_version
+        )
+        observation.merchant_blind_index = (
+            merchant_blind_index(merchant, user_id=user.pk, key=search_key)
+            if normalized and search_key
+            else ""
+        )
     observation.corrected_fields = sorted(set(observation.corrected_fields or []) | set(changed))
     observation.review_status = ImportedObservation.ReviewStatus.CORRECTED
     observation.reviewed_by = user
@@ -399,6 +430,7 @@ def accept_observation(
     transaction_type: str | None = None,
     ledger_accounts: PostingRuleAccounts | None = None,
     confirmed: bool = False,
+    allow_repeat: bool = False,
     key_version: int = 1,
 ) -> CanonicalTransaction:
     """Turn one reviewed observation into a canonical transaction.
@@ -425,6 +457,11 @@ def accept_observation(
     account = (
         _owned(FinancialAccount, financial_account, user, "financial account")
         or observation.financial_account_guess
+        or (
+            observation.payment_instrument_guess.financial_account
+            if observation.payment_instrument_guess
+            else None
+        )
     )
     if account is None:
         raise ObservationActionError("Accepting an observation requires a financial account.")
@@ -439,6 +476,13 @@ def accept_observation(
     if resolved_type not in CanonicalTransaction.TransactionType.values:
         raise ObservationActionError("Unknown transaction type.")
 
+    if resolved_type in {"purchase", "refund"} and observation.merchant_blind_index:
+        # Serialize reviews for this account so simultaneous accepts see each other.
+        FinancialAccount.objects.select_for_update().get(pk=account.pk, user=user)
+        if not allow_repeat and possible_repeat(
+            observation, amount, data_key, account_id=account.pk, kind=resolved_type
+        ):
+            raise ConflictError("Possible duplicate. Confirm this is a separate purchase.")
     instrument = observation.payment_instrument_guess
     if instrument is not None and instrument.financial_account_id != account.pk:
         # The manual creation path enforces this too. A card attached to a
@@ -473,6 +517,11 @@ def accept_observation(
         status=CanonicalTransaction.Status.DRAFT,
         source_idempotency_key=source_key(OBSERVATION_SOURCE, observation.pk),
     )
+    if "category_guess" in (observation.corrected_fields or []):
+        canonical.category_source = CategorySource.MANUAL_OVERRIDE
+    decision = classify(canonical, user=user)
+    canonical.category = decision.category
+    canonical.category_source = decision.source
     # Encrypted with the reviewer's own key, under this row's identity, before
     # anything is written. The observation already held these values encrypted;
     # copying them out in clear would undo that at the moment they became

@@ -17,7 +17,8 @@ from django.views.generic import View
 
 from apps.core.encrypted_values import MalformedPayloadError, decode_json
 from apps.core.errors import ApplicationError
-from apps.core.key_scope import request_data_key
+from apps.core.key_scope import request_data_key, request_search_key
+from apps.core.names import named_choices
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
 from apps.processing.forms import DocumentOverrideForm
 from apps.processing.models import SourceDocument
@@ -31,6 +32,7 @@ from apps.reconciliation.services import queue_match_ids
 
 from .forms import MergeForm, ObservationCorrectionForm, ReviewActionForm
 from .models import ImportedObservation
+from .overlap import possible_repeat
 from .queue import QueueFilter, review_queue
 from .reprocessing import latest_run, request_reprocess
 from .review import (
@@ -120,22 +122,36 @@ class ObservationReviewView(LoginRequiredMixin, View):
                 {
                     "observation": observation,
                     "values": decrypted,
+                    "repeat": possible_repeat(observation, decrypted.amount, data_key),
+                    "card": observation.payment_instrument_guess.read_field(
+                        "name_encrypted", key=data_key
+                    )
+                    if observation.payment_instrument_guess_id
+                    else "",
+                    "category": observation.category_guess.read_field(
+                        "name_encrypted", key=data_key
+                    )
+                    if observation.category_guess_id
+                    else "",
                     "region": _region(decrypted.source_region),
-                    "form": ObservationCorrectionForm(
-                        user=request.user,
-                        initial={
-                            "occurred_at": observation.occurred_at,
-                            "posted_at": observation.posted_at,
-                            "merchant": decrypted.merchant,
-                            "amount_minor": decrypted.amount_minor,
-                            "currency": observation.currency,
-                            "direction": observation.direction,
-                            "transaction_type_guess": observation.transaction_type_guess,
-                            "installment_months": observation.installment_months,
-                            "financial_account_guess": observation.financial_account_guess_id,
-                            "payment_instrument_guess": observation.payment_instrument_guess_id,
-                            "category_guess": observation.category_guess_id,
-                        },
+                    "form": named_choices(
+                        ObservationCorrectionForm(
+                            user=request.user,
+                            initial={
+                                "occurred_at": observation.occurred_at,
+                                "posted_at": observation.posted_at,
+                                "merchant": decrypted.merchant,
+                                "amount_minor": decrypted.amount_minor,
+                                "currency": observation.currency,
+                                "direction": observation.direction,
+                                "transaction_type_guess": observation.transaction_type_guess,
+                                "installment_months": observation.installment_months,
+                                "financial_account_guess": observation.financial_account_guess_id,
+                                "payment_instrument_guess": observation.payment_instrument_guess_id,
+                                "category_guess": observation.category_guess_id,
+                            },
+                        ),
+                        data_key,
                     ),
                 }
             )
@@ -146,7 +162,7 @@ class ObservationReviewView(LoginRequiredMixin, View):
                 "document": document,
                 "rows": rows,
                 "latest_run": latest_run(document),
-                "action_form": ReviewActionForm(user=request.user),
+                "action_form": named_choices(ReviewActionForm(user=request.user), data_key),
                 "override_form": DocumentOverrideForm(
                     initial={
                         "source_type": document.source_type_override,
@@ -186,7 +202,7 @@ def _image_path(document: SourceDocument) -> Any:
         return None
     for suffix in IMAGE_CONTENT_TYPES:
         candidate = directory / f"original{suffix}"
-        if candidate.is_file():
+        if not candidate.is_symlink() and candidate.is_file():
             return candidate
     return None
 
@@ -242,6 +258,7 @@ class ObservationActionView(LoginRequiredMixin, View):
             data_key=_data_key(request),
             key_version=_key_version(request),
             corrections=corrections,
+            search_key=request_search_key(request) if "merchant" in corrections else None,
         )
         messages.success(request, "The correction was saved.")
 
@@ -254,9 +271,11 @@ class ObservationActionView(LoginRequiredMixin, View):
             observation.pk,
             user=request.user,
             data_key=_data_key(request),
+            key_version=_key_version(request),
             financial_account=form.cleaned_data.get("financial_account"),
             transaction_type=form.cleaned_data.get("transaction_type") or None,
             confirmed=bool(form.cleaned_data.get("confirmed")),
+            allow_repeat=request.POST.get("allow_repeat") == "1",
         )
         messages.success(request, "The transaction was recorded.")
 

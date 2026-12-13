@@ -101,7 +101,7 @@ def test_every_bank_parser_ships_a_low_quality_fixture() -> None:
 
 
 def test_every_card_parser_has_list_and_statement_fixtures() -> None:
-    card_parsers = {"hyundai_card", "samsung_card"}
+    card_parsers = {"hyundai_card", "samsung_card", "kb_card"}
     source_types = {
         case.parser: {
             item.document.source_type for item in all_cases() if item.parser == case.parser

@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.views.generic import FormView, View
 
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key, request_search_key
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
 
+from .classification import REFUND_TYPES, SPENDING_TYPES
 from .deletion import delete_transaction
 from .forms import ManualTransactionForm
 from .models import CanonicalTransaction
@@ -33,6 +38,7 @@ class ManualTransactionCreateView(LoginRequiredMixin, FormView):  # type: ignore
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()
         kwargs["user"] = self.request.user
+        kwargs["data_key"] = _data_key(self.request)
         return kwargs
 
     def form_valid(self, form: ManualTransactionForm) -> HttpResponse:
@@ -79,17 +85,46 @@ class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore
         return super().form_valid(form)
 
 
+@method_decorator(never_cache, name="dispatch")
 class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-arg]
     template_name = "transactions/transaction_list.html"
     form_class = ManualTransactionForm
 
     def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         assert request.user.pk is not None
-        return render(
-            request,
-            self.template_name,
-            {"transactions": owned_queryset(CanonicalTransaction, request.user)},
+        rows = owned_queryset(CanonicalTransaction, request.user).select_related(
+            "category", "payment_instrument"
         )
+        if "category" in request.GET:
+            try:
+                category = request.GET["category"]
+                month = datetime.strptime(request.GET.get("month", ""), "%Y-%m")
+                rows = rows.filter(
+                    category_id=None if category == "none" else UUID(category),
+                    occurred_at__year=month.year,
+                    occurred_at__month=month.month,
+                    currency=request.GET.get("currency", "KRW"),
+                    transaction_type__in=SPENDING_TYPES | REFUND_TYPES,
+                ).exclude(status="voided")
+            except ValueError as error:
+                raise Http404 from error
+        transactions = list(rows)
+        if transactions:
+            key = _data_key(request)
+            for item in transactions:
+                item.display_merchant = item.read_field("merchant_encrypted", key=key)
+                item.display_amount = read_money(item, "amount_encrypted", data_key=key)
+                item.display_category = (
+                    item.category.read_field("name_encrypted", key=key)
+                    if item.category
+                    else "Uncategorized"
+                )
+                item.display_card = (
+                    item.payment_instrument.read_field("name_encrypted", key=key)
+                    if item.payment_instrument
+                    else ""
+                )
+        return render(request, self.template_name, {"transactions": transactions})
 
 
 class TransactionDeleteView(LoginRequiredMixin, View):

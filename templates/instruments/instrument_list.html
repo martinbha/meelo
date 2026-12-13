@@ -4,6 +4,7 @@
 {% block content %}
   <section aria-labelledby="instruments-heading">
     <h1 id="instruments-heading">Payment instruments</h1>
+    <p><a href="{% url 'instrument-new' %}">Add card</a></p>
     {% if rows %}
       <table>
         <thead>
@@ -12,7 +13,7 @@
         <tbody>
           {% for row in rows %}
             <tr {% if not row.instrument.is_active %}class="inactive"{% endif %}>
-              <td><a href="{% url 'instrument-detail' row.instrument.pk %}">{{ row.name }}</a></td>
+              <td><a href="{% url 'instrument-detail' row.instrument.pk %}">{{ row.name }}</a> · <a href="{% url 'instrument-edit' row.instrument.pk %}">Edit</a></td>
               <td>{{ row.instrument.get_instrument_type_display }}</td>
               <td>{{ row.instrument.last_four|default:"—" }}</td>
               <td>

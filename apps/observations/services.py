@@ -19,7 +19,9 @@ from typing import Any
 from django.db import IntegrityError
 from django.db import transaction as db_transaction
 
+from apps.categorization.engine import classify
 from apps.categorization.normalization import merchant_blind_index, normalize_merchant
+from apps.categorization.starters import starter_category
 from apps.core import metrics
 from apps.core.audit import record_audit_event
 from apps.core.blind_index import SearchKey
@@ -27,8 +29,10 @@ from apps.core.encrypted_values import encode_json
 from apps.core.errors import ConflictError, InvalidRequestError
 from apps.core.searchable import approval_code_index
 from apps.core.value_objects import Currency, Money
+from apps.instruments.models import PaymentInstrument
 from apps.ocr.models import OcrRun
 from apps.parsing.contracts import ParsedObservation, TransactionDirection
+from apps.parsing.institutions import INSTITUTION_PARSER_CLASSES
 from apps.parsing.registry import ParserSelection
 from apps.processing.models import SourceDocument
 from apps.transactions.models import CanonicalTransaction
@@ -154,12 +158,59 @@ def _clamp(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
+CARD_PROFILES = {
+    parser.profile.name: parser.profile
+    for parser in INSTITUTION_PARSER_CLASSES
+    if parser.profile.default_source_type == "card_transaction_list"
+}
+
+
+def _card_type(parsed: ParsedObservation, source: str) -> str:
+    kinds = CanonicalTransaction.TransactionType
+    if parsed.is_settlement:
+        return kinds.CREDIT_CARD_PAYMENT
+    if (
+        parsed.parser_name in CARD_PROFILES
+        and source in {"card_transaction_list", "card_transaction_detail", "credit_card_statement"}
+        and not parsed.confidence_factors.get("institution_fallback")
+    ):
+        if parsed.direction == TransactionDirection.DEBIT:
+            return kinds.PURCHASE
+        if parsed.direction == TransactionDirection.CREDIT:
+            return kinds.REFUND
+    return kinds.UNKNOWN
+
+
+def _cards(
+    document: SourceDocument, parser_name: str, data_key: bytes
+) -> dict[str, PaymentInstrument | None]:
+    profile = CARD_PROFILES.get(parser_name)
+    if not profile:
+        return {}
+    issuers = {
+        marker.casefold().replace(" ", "")
+        for marker in (*profile.institution_markers, profile.name, profile.display_name)
+    }
+    by_suffix: dict[str, PaymentInstrument | None] = {}
+    for card in PaymentInstrument.objects.filter(
+        user_id=document.user_id,
+        is_active=True,
+        financial_account__user_id=document.user_id,
+        financial_account__is_active=True,
+    ).select_related("financial_account"):
+        issuer = card.read_field("issuer_encrypted", key=data_key).casefold().replace(" ", "")
+        if card.last_four and issuer in issuers:
+            by_suffix[card.last_four] = None if card.last_four in by_suffix else card
+    return by_suffix
+
+
 def _build(
     *,
     document: SourceDocument,
     ocr_run: OcrRun | None,
     parsed: ParsedObservation,
     row_index: int,
+    source: str,
 ) -> ImportedObservation:
     ocr_confidence, parser_confidence, overall = _confidences(parsed)
     flags = _review_flags(parsed)
@@ -184,11 +235,7 @@ def _build(
         occurred_at=parsed.occurred_on,
         currency=(parsed.currency or "").upper(),
         direction=_direction(parsed.direction),
-        transaction_type_guess=(
-            CanonicalTransaction.TransactionType.CREDIT_CARD_PAYMENT
-            if parsed.is_settlement
-            else CanonicalTransaction.TransactionType.UNKNOWN
-        ),
+        transaction_type_guess=_card_type(parsed, source),
         installment_months=parsed.installment_months,
         ocr_confidence=ocr_confidence,
         parser_confidence=parser_confidence,
@@ -316,11 +363,23 @@ def import_parser_selection(
 
     replaced_count = _replace_prior_open_observations(document=document, ocr_run=ocr_run)
 
+    source = selection.support.detected_source_type
+    if not document.source_type_override and source in SourceDocument.SourceType.values:
+        document.source_type = source
+        document.save(update_fields=["source_type"])
+    cards = _cards(document, parser_name, data_key)
     records: list[ImportedObservation] = []
     # Parser order is the screen's reading order, so the row index it yields is
     # also the order review should present.
     for row_index, parsed in enumerate(selection.observations):
-        record = _build(document=document, ocr_run=ocr_run, parsed=parsed, row_index=row_index)
+        record = _build(
+            document=document, ocr_run=ocr_run, parsed=parsed, row_index=row_index, source=source
+        )
+        card = cards.get(parsed.instrument_suffix or "")
+        if card:
+            record.payment_instrument_guess = card
+            record.financial_account_guess = card.financial_account
+            rescore_observation(record, save=False)
         record.full_clean(exclude=["merged_into"])
         _encrypt_fields(
             record,
@@ -329,6 +388,28 @@ def import_parser_selection(
             key_version=key_version,
             blind_index_key=blind_index_key,
         )
+        if (
+            blind_index_key
+            and record.transaction_type_guess in {"purchase", "refund"}
+            and parsed.merchant
+        ):
+            candidate = CanonicalTransaction(
+                user_id=document.user_id,
+                merchant_blind_index=record.merchant_blind_index,
+                payment_instrument=card,
+                financial_account=record.financial_account_guess,
+                transaction_type=record.transaction_type_guess,
+                currency=record.currency,
+            )
+            record.category_guess = classify(
+                candidate, user=document.user
+            ).category or starter_category(
+                parsed.merchant,
+                user=document.user,
+                data_key=data_key,
+                search_key=blind_index_key,
+                version=key_version,
+            )
         records.append(record)
 
     try:

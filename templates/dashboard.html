@@ -6,6 +6,8 @@
   <section aria-labelledby="dashboard-heading">
     <h1 id="dashboard-heading">Finance workspace</h1>
     <p>Review transactions or upload a financial screenshot to begin processing.</p>
+    <p><a href="{% url 'report-overview' %}">Monthly dashboard</a> · <a href="{% url 'review-queue' %}">Review imports</a></p>
+    <p>Set up an <a href="{% url 'financial-account-new' %}">account</a> and a <a href="{% url 'instrument-new' %}">card</a> before uploading to match purchases automatically.</p>
     <ul>
       <li><a href="{% url 'transaction-list' %}">View transactions</a></li>
       <li><a href="{% url 'upload-new' %}">Upload a screenshot</a></li>

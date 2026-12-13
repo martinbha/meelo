@@ -170,6 +170,7 @@ CORE_MODELS: tuple[ModelSpecification, ...] = (
             "(specification 9). Cleared once the file is gone.",
             "perceptual_hash": "Difference hash for near-identical screenshot detection "
             "(specification 16.2).",
+            "statement_month": "Billing month supplied for partial transaction dates.",
             "retention_policy": "How long the original may be kept (specification 9).",
             "retention_deadline": "When the retention policy expires, so the cleanup command "
             "can select rows in the database rather than in Python.",
@@ -421,6 +422,9 @@ CORE_MODELS: tuple[ModelSpecification, ...] = (
             "created_at",
             "updated_at",
         ),
+        additional={
+            "monthly_budget_encrypted": "Optional monthly category limit including currency."
+        },
     ),
     ModelSpecification(
         section="6.11",
