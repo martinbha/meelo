@@ -17,6 +17,7 @@ from apps.categorization.views import (
     CategoryListView,
     CategoryRuleListView,
 )
+from apps.core.setup_views import setup
 from apps.core.views import dashboard, health_check
 from apps.financial_accounts.views import (
     FinancialAccountDetailView,
@@ -208,37 +209,24 @@ urlpatterns = [
     path("uploads/new/", UploadCreateView.as_view(), name="upload-new"),
     path("uploads/<uuid:pk>/", UploadDetailView.as_view(), name="upload-detail"),
     path("uploads/<uuid:pk>/delete/", UploadDeleteView.as_view(), name="upload-delete"),
-    # Accounts, instruments, categories, and rules. Read-only for now: creating
-    # and editing them is #183, #185, #186, and #187. The paths are registered
-    # anyway, because a route table that is half true is one nobody can rely on.
-    #
-    # The redirects below are behind ``login_required`` for the same reason the
-    # pages they point at are. A redirect is still an answer, and answering an
-    # anonymous request with "go to /accounts/" tells them the path exists.
+    path("accounts/new/", setup, {"kind": "account"}, name="financial-account-new"),
+    path("accounts/<uuid:pk>/edit/", setup, {"kind": "account"}, name="financial-account-edit"),
     path("accounts/", FinancialAccountListView.as_view(), name="financial-account-list"),
-    path(
-        "accounts/new/",
-        login_required(
-            RedirectView.as_view(pattern_name="financial-account-list", permanent=False)
-        ),
-        name="financial-account-new",
-    ),
     path(
         "accounts/<uuid:pk>/",
         FinancialAccountDetailView.as_view(),
         name="financial-account-detail",
     ),
+    path("instruments/new/", setup, {"kind": "card"}, name="instrument-new"),
+    path("instruments/<uuid:pk>/edit/", setup, {"kind": "card"}, name="instrument-edit"),
     path("instruments/", PaymentInstrumentListView.as_view(), name="instrument-list"),
-    path(
-        "instruments/new/",
-        login_required(RedirectView.as_view(pattern_name="instrument-list", permanent=False)),
-        name="instrument-new",
-    ),
     path(
         "instruments/<uuid:pk>/",
         PaymentInstrumentDetailView.as_view(),
         name="instrument-detail",
     ),
+    path("categories/new/", setup, {"kind": "category"}, name="category-new"),
+    path("categories/<uuid:pk>/edit/", setup, {"kind": "category"}, name="category-edit"),
     path("categories/", CategoryListView.as_view(), name="category-list"),
     path("rules/", CategoryRuleListView.as_view(), name="category-rule-list"),
     path("account/security/", AccountSecurityView.as_view(), name="account-security"),

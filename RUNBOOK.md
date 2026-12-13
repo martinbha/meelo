@@ -165,6 +165,35 @@ loop, OCR, parser selection, and encryption at rest.
 
 ---
 
+## Monthly card imports
+
+1. In Accounts, add a credit-card liability or a bank account for a debit card.
+   In Cards, link the card to the account. Use the issuer name (KB국민카드,
+   삼성카드 or 현대카드) and the last four digits. Automatic mapping requires a
+   unique active match for that issuer and suffix.
+2. In Uploads, choose images from the same billing month. The default proxy
+   accepts 20 MB per request including form overhead. Use smaller batches if
+   necessary. Set the billing month for older screenshots showing partial dates.
+   Choose a retention period to keep originals available for review and retries.
+   The default deletes originals after processing. The shared temporary volume
+   can also lose images on shutdown.
+3. In Review, check dates, card, merchant, type and amount before accepting.
+   Reject repeats from overlapping images. Confirm a flagged repeat only when
+   the same merchant really charged the same amount again. Different spellings,
+   dates or missing card information can prevent a match. A statement summary
+   alone cannot provide a merchant breakdown. Include the itemized pages.
+4. In Transactions, use Categorize to save an exact merchant rule. Use
+   Categories to edit a monthly budget. Reports shows net spending by purchase
+   date, including accepted drafts. Open a category to inspect its transactions.
+   The comparison uses the previous calendar month of recorded data. Missing
+   uploads can make either month look artificially low.
+
+Subscription suggestions require one matching charge on the same account and
+card in each of three months within four days of the same day of month.
+Installment estimates assume the imported amount is the entire purchase and
+the first payment falls in the purchase month. They exclude fees and interest.
+Check them against the card issuer before relying on them.
+
 ## OCR models
 
 OCR runs inside the `worker` image; the language data ships in the image and no
@@ -441,8 +470,8 @@ Each of these was considered and left out, with a reason:
   real, but the failure mode is silent and financial.
 - **Currency conversion.** Storing a converted amount means storing a rate and a
   date, and getting it subtly wrong forever. Currencies stay apart.
-- **Budgets, forecasts, goals.** Reporting on what happened must be right before
-  predicting what will.
+- **General cash flow forecasts and savings goals.** Only category limits and
+  installment estimates are available.
 - **Mobile apps and a public API.** The web interface works on a phone.
 - **A hosted version.** The threat model assumes you own the machine.
 

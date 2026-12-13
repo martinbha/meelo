@@ -15,7 +15,7 @@ from apps.core.ownership import get_owned_object_or_404, owned_queryset
 from .forms import ScreenshotUploadForm
 from .models import SourceDocument
 from .retention import delete_document
-from .upload_services import DuplicateUploadError, create_uploaded_document
+from .upload_services import create_uploaded_document
 
 
 class UploadListView(LoginRequiredMixin, View):
@@ -38,19 +38,22 @@ class UploadCreateView(LoginRequiredMixin, FormView):  # type: ignore[type-arg]
         return kwargs
 
     def form_valid(self, form: ScreenshotUploadForm) -> HttpResponse:
-        try:
-            create_uploaded_document(
-                user=self.request.user,
-                uploaded_file=form.cleaned_data["screenshot"],
-                retention_policy=form.cleaned_data["retention_policy"],
-            )
-        except DuplicateUploadError as exc:
-            form.add_error("screenshot", exc.public_message)
+        queued = 0
+        for index, file in enumerate(form.cleaned_data["screenshot"], 1):
+            try:
+                create_uploaded_document(
+                    user=self.request.user,
+                    uploaded_file=file,
+                    retention_policy=form.cleaned_data["retention_policy"],
+                    statement_month=form.cleaned_data["statement_month"],
+                )
+                queued += 1
+            except ApplicationError as exc:
+                form.add_error("screenshot", f"File {index} — {exc.public_message}")
+        if queued:
+            messages.success(self.request, f"{queued} screenshot(s) queued for processing.")
+        if form.errors:
             return self.form_invalid(form)
-        except ApplicationError as exc:
-            form.add_error("screenshot", exc.public_message)
-            return self.form_invalid(form)
-        messages.success(self.request, "Screenshot queued for processing.")
         return super().form_valid(form)
 
 

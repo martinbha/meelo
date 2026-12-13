@@ -17,6 +17,7 @@ from django.views.generic import View
 
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key, request_search_key
+from apps.core.names import named_choices
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
 from apps.transactions.models import CanonicalTransaction
 
@@ -111,16 +112,14 @@ class CategoryCorrectionView(LoginRequiredMixin, View):
                 # A scope this transaction cannot support — a card rule with no
                 # card — is simply not offered a preview.
                 continue
-        return {"transaction": transaction, "form": form, "previews": previews}
+        return {
+            "transaction": transaction,
+            "form": named_choices(form, _keys(request)),
+            "previews": previews,
+        }
 
 
 class CategoryListView(LoginRequiredMixin, View):
-    """The category tree, at the path specification section 24 names.
-
-    Read-only. Creating, renaming, and re-parenting categories is #186; this is
-    the part that can be built from what exists, which is the list itself.
-    """
-
     template_name = "categorization/category_list.html"
 
     def get(self, request: HttpRequest) -> HttpResponse:
@@ -129,7 +128,9 @@ class CategoryListView(LoginRequiredMixin, View):
             {
                 "category": category,
                 "name": category.read_field("name_encrypted", key=data_key),
-                "parent": category.parent,
+                "parent": category.parent.read_field("name_encrypted", key=data_key)
+                if category.parent
+                else "",
             }
             for category in owned_queryset(Category, request.user).select_related("parent")
         ]

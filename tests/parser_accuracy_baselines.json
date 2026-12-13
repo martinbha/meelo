@@ -21,6 +21,13 @@
       "merchant_accuracy": 1.0,
       "missed_rate": 0.0
     },
+    "kb_card": {
+      "amount_accuracy": 1.0,
+      "date_accuracy": 1.0,
+      "false_rate": 0.0,
+      "merchant_accuracy": 1.0,
+      "missed_rate": 0.0
+    },
     "samsung_card": {
       "amount_accuracy": 1.0,
       "date_accuracy": 1.0,

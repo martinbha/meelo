@@ -4,6 +4,19 @@ This guide covers adding and changing the screenshot parsers in `apps/parsing`.
 It assumes the OCR pipeline already produces normalized tokens; see
 specification sections 14, 15, and 31.3 for the requirements behind it.
 
+## KB Kookmin Card
+
+The `kb_card` profile covers transaction lists, details, statements and payment
+receipts. KB Pay and 국민카드 identify the card layout. KB국민은행 is the separate
+`kb_bank` profile. The fixtures under `tests/fixtures/parsers/kb_card/` contain
+synthetic tokens. They test parser behavior and do not measure recognition
+accuracy on customer screenshots.
+
+For a recognized statement, the registry separates a single dated billing
+total from the purchase rows. Only the purchase rows go to review. If no
+billing month is supplied, the statement period uses the resolved due month.
+A statement without an identifiable summary can fall back to generic review.
+
 ## What a parser receives
 
 `ScreenshotParser.parse` is handed a `DocumentMetadata` and a sequence of

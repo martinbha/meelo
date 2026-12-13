@@ -21,6 +21,7 @@ from django.views.decorators.cache import never_cache
 from django.views.generic import View
 
 from apps.categorization.models import Category
+from apps.core.currencies import is_supported
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key
 from apps.core.ownership import owned_queryset
@@ -32,12 +33,20 @@ from .activity import account_activity, instrument_activity
 from .breakdown import category_breakdown, merchant_breakdown, reconciles
 from .forms import ExportRequestForm
 from .models import TransactionExport
+from .monthly import monthly_context
 from .overview import period_overview
 from .services import available_exports, create_export, delete_export, read_export
 from .spending import month_bounds, monthly_spending
 from .workload import outstanding_work
 
 DEFAULT_CURRENCY = "KRW"
+
+
+def _options(model: Any, user: Any, key: bytes) -> list[dict[str, Any]]:
+    return [
+        {"pk": obj.pk, "name": obj.read_field("name_encrypted", key=key)}
+        for obj in owned_queryset(model, user)
+    ]
 
 
 def _month(request: HttpRequest) -> tuple[int, int]:
@@ -129,7 +138,7 @@ class SpendingReportView(LoginRequiredMixin, View):
                 "end": end,
                 "currency": currency,
                 "selected_category": category_id,
-                "categories": owned_queryset(Category, request.user),
+                "categories": _options(Category, request.user, data_key),
             },
         )
 
@@ -177,8 +186,8 @@ class AccountReportView(LoginRequiredMixin, View):
                 "currency": currency,
                 "selected_account": account_id,
                 "selected_instrument": instrument_id,
-                "accounts": owned_queryset(FinancialAccount, request.user),
-                "instruments": owned_queryset(PaymentInstrument, request.user),
+                "accounts": _options(FinancialAccount, request.user, data_key),
+                "instruments": _options(PaymentInstrument, request.user, data_key),
             },
         )
 
@@ -200,6 +209,8 @@ class OverviewReportView(LoginRequiredMixin, View):
         start, end = _range(request, year, month)
         currency = (request.GET.get("currency") or DEFAULT_CURRENCY).upper()
         data_key = request_data_key(request)
+        if not is_supported(currency):
+            currency = DEFAULT_CURRENCY
         overview = period_overview(
             request.user, start=start, end=end, currency=currency, data_key=data_key
         )
@@ -207,6 +218,9 @@ class OverviewReportView(LoginRequiredMixin, View):
             request,
             self.template_name,
             {
+                **monthly_context(
+                    request.user, start, end, currency, data_key, overview.net_spending_minor
+                ),
                 "overview": overview,
                 "figures": overview.figures(),
                 "year": year,

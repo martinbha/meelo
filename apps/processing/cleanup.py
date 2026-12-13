@@ -63,7 +63,14 @@ def stale_document_candidates(*, cutoff: datetime) -> tuple[CleanupCandidate, ..
         except ValueError:
             continue
         document = SourceDocument.objects.filter(pk=document_id).first()
-        if document is not None and document.processing_status in ACTIVE_STATUSES:
+        if document is not None and (
+            document.processing_status in ACTIVE_STATUSES
+            or (
+                document.processing_status != SourceDocument.Status.DELETED
+                and document.retention_deadline
+                and document.retention_deadline > timezone.now()
+            )
+        ):
             continue
         try:
             modified_at = datetime.fromtimestamp(

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Manage {{ kind }}{% endblock %}
+{% block content %}
+<section>
+  <h1>{% if editing %}Edit{% else %}Add{% endif %} {{ kind }}</h1>
+  {% if kind == "card" %}<p><a href="{% url 'financial-account-new' %}">Create an account first</a> if the card has no account yet.</p>{% endif %}
+  <form method="post" hx-boost="false">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Save {{ kind }}</button>
+    <a href="{% url back %}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

@@ -175,13 +175,14 @@ def test_streaming_limit_stops_underreported_payload_before_excess_bytes_are_wri
     assert not list(Path("/tmp/finance-ocr-tests").glob("*/original.*"))
 
 
-def test_upload_form_rejects_multiple_files() -> None:
+def test_upload_form_accepts_multiple_files() -> None:
     form = ScreenshotUploadForm(
-        files=MultiValueDict({"screenshot": [screenshot(), screenshot(name="second.png")]})
+        data={"retention_policy": "one_day"},
+        files=MultiValueDict({"screenshot": [screenshot(), screenshot(name="second.png")]}),
     )
 
-    assert form.is_valid() is False
-    assert "exactly one" in str(form.errors["screenshot"][0]).lower()
+    assert form.is_valid()
+    assert len(form.cleaned_data["screenshot"]) == 2
 
 
 @pytest.mark.django_db

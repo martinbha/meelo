@@ -1,11 +1,4 @@
-"""Listing the accounts a person has told the system about.
-
-These are the pages specification section 24 names at ``/accounts/``. They read
-and nothing more: creating, editing, and deactivating accounts is #183, and the
-richer detail page with balances and recent activity is #182. What is here now
-is the part that can be built honestly from what already exists — the account
-names, decrypted for their owner, and the balances the ledger derives.
-"""
+"""Owner-scoped list and detail pages."""
 
 from __future__ import annotations
 

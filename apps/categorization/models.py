@@ -21,7 +21,8 @@ class CategoryQuerySet(models.QuerySet):  # type: ignore[type-arg]
 
 
 class Category(EncryptedFieldsMixin, models.Model):
-    encrypted_fields = ("name_encrypted",)
+    encrypted_fields = ("name_encrypted", "monthly_budget_encrypted")
+    monthly_budget_encrypted = models.TextField(blank=True)
 
     class CategoryType(models.TextChoices):
         EXPENSE = "expense", "Expense"

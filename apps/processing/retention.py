@@ -50,6 +50,7 @@ def expire_documents(*, now: Any | None = None) -> int:
     count = 0
     with transaction.atomic():
         documents = SourceDocument.objects.select_for_update(skip_locked=True).filter(
+            original_deleted_at=None,
             retention_deadline__lte=cutoff,
             processing_status__in=[
                 SourceDocument.Status.READY_FOR_REVIEW,
