@@ -21,10 +21,16 @@ from django.views.decorators.cache import never_cache
 from django.views.generic import View
 
 from apps.categorization.models import Category
-from apps.core.currencies import is_supported
+from apps.core.currencies import is_supported, normalize_code
+from apps.core.error_views import render_error_page
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key
 from apps.core.ownership import owned_queryset
+from apps.core.selection_labels import (
+    category_label,
+    financial_account_label,
+    payment_instrument_label,
+)
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
 from apps.reconciliation.services import queue_match_ids
@@ -40,13 +46,6 @@ from .spending import month_bounds, monthly_spending
 from .workload import outstanding_work
 
 DEFAULT_CURRENCY = "KRW"
-
-
-def _options(model: Any, user: Any, key: bytes) -> list[dict[str, Any]]:
-    return [
-        {"pk": obj.pk, "name": obj.read_field("name_encrypted", key=key)}
-        for obj in owned_queryset(model, user)
-    ]
 
 
 def _month(request: HttpRequest) -> tuple[int, int]:
@@ -106,7 +105,9 @@ class SpendingReportView(LoginRequiredMixin, View):
     def get(self, request: HttpRequest) -> HttpResponse:
         year, month = _month(request)
         start, end = _range(request, year, month)
-        currency = (request.GET.get("currency") or DEFAULT_CURRENCY).upper()
+        currency = normalize_code(request.GET.get("currency") or DEFAULT_CURRENCY)
+        if not is_supported(currency):
+            return render_error_page(request, status=400)
         data_key = request_data_key(request)
         category_id = _owned_id(request, Category, "category")
         build = category_breakdown if self.grouping == "category" else merchant_breakdown
@@ -122,6 +123,13 @@ class SpendingReportView(LoginRequiredMixin, View):
             request.user, year=year, month=month, data_key=data_key
         ).totals(currency)
         whole_month = (start, end) == month_bounds(year, month) and category_id is None
+        category_options = [
+            {
+                "id": category.pk,
+                "label": category_label(category, user=request.user, data_key=data_key),
+            }
+            for category in owned_queryset(Category, request.user).select_related("parent")
+        ]
         return render(
             request,
             self.template_name,
@@ -138,7 +146,7 @@ class SpendingReportView(LoginRequiredMixin, View):
                 "end": end,
                 "currency": currency,
                 "selected_category": category_id,
-                "categories": _options(Category, request.user, data_key),
+                "category_options": category_options,
             },
         )
 
@@ -159,7 +167,9 @@ class AccountReportView(LoginRequiredMixin, View):
     def get(self, request: HttpRequest) -> HttpResponse:
         year, month = _month(request)
         start, end = _range(request, year, month)
-        currency = (request.GET.get("currency") or DEFAULT_CURRENCY).upper()
+        currency = normalize_code(request.GET.get("currency") or DEFAULT_CURRENCY)
+        if not is_supported(currency):
+            return render_error_page(request, status=400)
         data_key = request_data_key(request)
         account_id = _owned_id(request, FinancialAccount, "account")
         instrument_id = _owned_id(request, PaymentInstrument, "instrument")
@@ -173,6 +183,22 @@ class AccountReportView(LoginRequiredMixin, View):
             account_id=account_id,
             instrument_id=instrument_id,
         )
+        account_options = [
+            {
+                "id": account.pk,
+                "label": financial_account_label(account, user=request.user, data_key=data_key),
+            }
+            for account in owned_queryset(FinancialAccount, request.user)
+        ]
+        instrument_options = [
+            {
+                "id": instrument.pk,
+                "label": payment_instrument_label(instrument, user=request.user, data_key=data_key),
+            }
+            for instrument in owned_queryset(PaymentInstrument, request.user).select_related(
+                "financial_account"
+            )
+        ]
         return render(
             request,
             self.template_name,
@@ -186,8 +212,8 @@ class AccountReportView(LoginRequiredMixin, View):
                 "currency": currency,
                 "selected_account": account_id,
                 "selected_instrument": instrument_id,
-                "accounts": _options(FinancialAccount, request.user, data_key),
-                "instruments": _options(PaymentInstrument, request.user, data_key),
+                "account_options": account_options,
+                "instrument_options": instrument_options,
             },
         )
 
@@ -207,10 +233,10 @@ class OverviewReportView(LoginRequiredMixin, View):
     def get(self, request: HttpRequest) -> HttpResponse:
         year, month = _month(request)
         start, end = _range(request, year, month)
-        currency = (request.GET.get("currency") or DEFAULT_CURRENCY).upper()
-        data_key = request_data_key(request)
+        currency = normalize_code(request.GET.get("currency") or DEFAULT_CURRENCY)
         if not is_supported(currency):
-            currency = DEFAULT_CURRENCY
+            return render_error_page(request, status=400)
+        data_key = request_data_key(request)
         overview = period_overview(
             request.user, start=start, end=end, currency=currency, data_key=data_key
         )
