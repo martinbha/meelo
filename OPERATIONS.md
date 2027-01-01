@@ -189,7 +189,9 @@ uv run python manage.py rotate_encryption_keys --email you@example.com --retire
 
 The first run leaves both keys in place. `--retire` removes the superseded key
 only after every value has been read back under the new one. If a run is
-interrupted, run it again — rotation resumes from the envelopes themselves.
+interrupted, run it again — it finishes the version it had started before it will
+begin another. Adding `--retire` to a finished rotation only removes the old key;
+it does not rotate a second time. `rotate_search_key` resumes the same way.
 
 To check that nothing has drifted without changing anything:
 

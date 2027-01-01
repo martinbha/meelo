@@ -52,7 +52,7 @@ describe.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -139,7 +139,7 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
     EncryptedModel(
         "categorization.CategoryRule",
         ("merchant_pattern_encrypted", "amount_min_encrypted", "amount_max_encrypted"),
-        (("merchant_pattern_blind_index", "merchant_pattern_encrypted", "merchant"),),
+        (("merchant_pattern_blind_index", "merchant_pattern_encrypted", "rule_pattern"),),
     ),
     EncryptedModel(
         "financial_accounts.FinancialAccount",
@@ -232,13 +232,24 @@ def _rebuild_indexes(
     """Rebuild the blind indexes derived from fields this row just moved."""
 
     from apps.categorization.normalization import merchant_blind_index
+    from apps.categorization.services import rule_pattern_index
 
     rebuilt = 0
     for column, source_field, domain in spec.indexes:
         value = plaintexts.get(source_field, "")
         if not value:
             continue
-        if domain != "merchant":  # pragma: no cover - only merchant domains exist yet
+        if domain == "rule_pattern":
+            # The domain follows the rule: a counterparty pattern indexed as a
+            # merchant would never match anything again.
+            setattr(
+                record,
+                column,
+                rule_pattern_index(record.rule_type, value, user_id=record.user_id, key=search_key),
+            )
+            rebuilt += 1
+            continue
+        if domain != "merchant":  # pragma: no cover - only these domains exist yet
             continue
         setattr(
             record,
@@ -293,6 +304,32 @@ def _record_progress(
     checkpoint.save(update_fields=["last_record_id", "rows_rotated", "completed_at", "updated_at"])
 
 
+def _read_under_any(
+    record: Any, name: str, *, version: int, keys: Sequence[bytes], by_version: Mapping[int, bytes]
+) -> str:
+    """Open one value with whichever live key sealed it.
+
+    The envelope's version says which key to try first, but it is not proof:
+    rotations before the user's own version was kept in step left rows sealed
+    under the new key and labelled with the old one. AES-GCM authenticates, so
+    trying another key can only succeed or fail, never return a wrong value.
+    """
+
+    if not version:
+        return str(record.read_field(name))
+    labelled = by_version.get(version)
+    candidates = [labelled] if labelled is not None else []
+    candidates.extend(key for key in (*keys, *by_version.values()) if key not in candidates)
+    failure: EncryptionError | None = None
+    for key in candidates:
+        try:
+            return str(record.decrypt_field(name, key=key))
+        except EncryptionError as error:
+            failure = failure or error
+    assert failure is not None
+    raise failure
+
+
 def rotate_model(
     spec: EncryptedModel,
     *,
@@ -304,6 +341,7 @@ def rotate_model(
     batch_size: int = DEFAULT_BATCH_SIZE,
     dry_run: bool = False,
     resume: bool = True,
+    keys_by_version: Mapping[int, bytes] | None = None,
 ) -> RotationReport:
     """Move one model's rows for one user onto the new key.
 
@@ -342,7 +380,13 @@ def rotate_model(
                         # belongs to whoever owns its transaction — and passing
                         # one by hand is how that gets forgotten on one of the
                         # two reads and not the other.
-                        plaintext = record.read_field(name, key=old_key if version else None)
+                        plaintext = _read_under_any(
+                            record,
+                            name,
+                            version=version,
+                            keys=(old_key, new_key),
+                            by_version=keys_by_version or {},
+                        )
                     except EncryptionError as error:
                         report.failures.append(f"{spec.label}:{record.pk}:{name}: {error}")
                         continue
@@ -400,6 +444,7 @@ def rotate_user(
     batch_size: int = DEFAULT_BATCH_SIZE,
     models: Sequence[EncryptedModel] | None = None,
     dry_run: bool = False,
+    keys_by_version: Mapping[int, bytes] | None = None,
 ) -> RotationReport:
     """Move every encrypted value this user owns onto the new key."""
 
@@ -415,6 +460,7 @@ def rotate_user(
                 search_key=search_key,
                 batch_size=batch_size,
                 dry_run=dry_run,
+                keys_by_version=keys_by_version,
             )
         )
     return report
@@ -428,6 +474,15 @@ class VerificationReport:
     values_checked: int = 0
     unreadable: list[str] = field(default_factory=list)
     stale_versions: list[str] = field(default_factory=list)
+    #: How many of the stale values are sealed under another key version, as
+    #: opposed to never sealed. Only these depend on an older key existing.
+    values_on_other_keys: int = 0
+
+    @property
+    def is_safe_to_retire(self) -> bool:
+        """Whether nothing would be lost if every older key disappeared."""
+
+        return not self.unreadable and not self.values_on_other_keys
 
     @property
     def is_clean(self) -> bool:
@@ -438,6 +493,7 @@ class VerificationReport:
         self.values_checked += other.values_checked
         self.unreadable.extend(other.unreadable)
         self.stale_versions.extend(other.stale_versions)
+        self.values_on_other_keys += other.values_on_other_keys
 
 
 def verify_user(
@@ -472,6 +528,7 @@ def verify_user(
                         report.stale_versions.append(
                             f"{spec.label}:{record.pk}:{name}: version {version}"
                         )
+                        report.values_on_other_keys += int(version > 0)
                         continue
                     try:
                         record.read_field(name, key=key)
