@@ -70,8 +70,8 @@ def configure_sentry() -> bool:
         dsn=dsn,
         environment=getattr(settings, "SENTRY_ENVIRONMENT", "production"),
         send_default_pii=False,
-        request_bodies="never",
-        with_locals=False,
+        max_request_body_size="never",
+        include_local_variables=False,
         before_send=scrub_event,
     )
     return True
