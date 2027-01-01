@@ -30,7 +30,8 @@ from __future__ import annotations
 import io
 import json
 import tarfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,7 @@ from typing import Any
 
 from django.apps import apps
 from django.core import serializers
+from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
 
 from apps.reports.exports import ExportError, open_archive, seal_archive
@@ -163,6 +165,23 @@ def _add_bytes(archive: tarfile.TarFile, name: str, payload: bytes) -> None:
     archive.addfile(info, io.BytesIO(payload))
 
 
+@contextmanager
+def _consistent_snapshot() -> Iterator[None]:
+    """One view of the database for the counts and for every row after them.
+
+    Without it, a row written while the archive is being built appears in one
+    and not the other: the archive fails its own verification, or holds a child
+    whose parent was read a moment too early.
+    """
+
+    nested = connection.in_atomic_block
+    with transaction.atomic():
+        if connection.vendor == "postgresql" and not nested:
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield
+
+
 def create_backup(
     destination: Path,
     *,
@@ -180,10 +199,9 @@ def create_backup(
     """
 
     documents = _document_paths(document_root)
-    manifest = build_manifest(document_count=len(documents), retention_label=retention_label)
-
     payload = io.BytesIO()
-    with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+    with _consistent_snapshot(), tarfile.open(fileobj=payload, mode="w:gz") as archive:
+        manifest = build_manifest(document_count=len(documents), retention_label=retention_label)
         _add_bytes(
             archive,
             MANIFEST_NAME,

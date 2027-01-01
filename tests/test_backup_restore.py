@@ -21,6 +21,7 @@ from unittest.mock import patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
 from django.test import Client
 from django.urls import reverse
@@ -733,3 +734,38 @@ def test_authentication_payload_inconsistency_is_refused_before_loading(
     with pytest.raises(CommandError, match="does not match its manifest"):
         run("restore_backup", str(inconsistent), str(tmp_path / "restore"), load=True)
     assert TOTPDevice.objects.get(pk=device.pk).key == device.key
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != "postgresql", reason="SQLite has no snapshot isolation")
+def test_a_row_written_during_a_backup_does_not_break_it(
+    owner: Any, data_key: bytes, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The counts and the rows have to describe the same moment."""
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connections
+
+    from apps.core import backup as backup_module
+
+    account = make_account(owner)
+    original = backup_module.build_manifest
+
+    def write_elsewhere() -> None:
+        try:
+            add(owner, account, data_key)
+        finally:
+            connections.close_all()
+
+    def counted_then_interrupted(**options: Any) -> Any:
+        manifest = original(**options)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(write_elsewhere).result(timeout=20)
+        return manifest
+
+    monkeypatch.setattr(backup_module, "build_manifest", counted_then_interrupted)
+    archive = tmp_path / "live.enc"
+    create_backup(archive, passphrase=PASSPHRASE)
+
+    assert verify_backup(archive, passphrase=PASSPHRASE) == []
