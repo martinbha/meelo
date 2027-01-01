@@ -404,7 +404,7 @@ way in a log line, a status field, and this table.
 
 | Error | Meaning | What to do |
 | --- | --- | --- |
-| `DuplicateUploadError` | This exact file was uploaded before. | Nothing. The original is already in the queue or the books. |
+| `DuplicateUploadError` | This exact file was uploaded before. | Nothing. The original is already in the queue or the books. A failed or deleted screenshot is accepted again. |
 | `UploadValidationError` | Not an image, or fails its declared type. | Re-export the screenshot as PNG or JPEG. |
 | `ImageDecodeError` | Header says image, bytes disagree. | The file is corrupt or was renamed. |
 | `ImageDimensionsTooLargeError` | Beyond the decode limit. | Deliberate: a decompression bomb is a denial of service against your own machine. Crop the screenshot. |
