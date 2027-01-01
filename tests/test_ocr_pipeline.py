@@ -1,5 +1,6 @@
 import os
 from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -307,6 +308,9 @@ def test_handoff_selects_an_institution_parser_for_a_known_app(user: Any, tmp_pa
             plans=(EnginePlan(TossEngine("paddleocr"), OcrConfiguration(("ko",))),),
             preprocessing_settings=PreprocessingSettings(),
         )
+    # Fixed, because the year is inferred from it: with the real clock this test
+    # fails every year until the middle of August.
+    document.uploaded_at = datetime(2026, 8, 20, 12, tzinfo=UTC)
     selection = parse_ocr_runs(document, runs, data_key=key)
 
     assert selection.metadata.name == "toss_bank"
@@ -317,7 +321,7 @@ def test_handoff_selects_an_institution_parser_for_a_known_app(user: Any, tmp_pa
     assert observation.direction == "debit"
     # The upload timestamp supplied the missing year, so the row is reviewable.
     assert observation.occurred_on is not None
-    assert observation.occurred_on.year == document.uploaded_at.year
+    assert observation.occurred_on == date(2026, 8, 15)
     assert observation.confidence_factors["requires_review"] is True
 
 
