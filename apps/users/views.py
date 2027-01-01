@@ -27,6 +27,7 @@ from qrcode import QRCode
 from qrcode.image.svg import SvgPathImage
 
 from apps.core.audit import record_audit_event
+from apps.core.client_ip import client_ip
 
 from .forms import (
     EmailAuthenticationForm,
@@ -51,7 +52,7 @@ class UserLoginView(LoginView):
             user=self.request.user,
             event_type="login_success",
             metadata={"method": "password"},
-            ip_address=self.request.META.get("REMOTE_ADDR"),
+            ip_address=client_ip(self.request),
             user_agent=self.request.META.get("HTTP_USER_AGENT"),
         )
         if TOTPDevice.objects.filter(user=self.request.user, confirmed=True).exists():
@@ -66,7 +67,7 @@ class UserLoginView(LoginView):
                 user=user,
                 event_type="login_failure",
                 metadata={"method": "password"},
-                ip_address=self.request.META.get("REMOTE_ADDR"),
+                ip_address=client_ip(self.request),
                 user_agent=self.request.META.get("HTTP_USER_AGENT"),
             )
         return super().form_invalid(form)
@@ -80,7 +81,7 @@ class UserLogoutView(LogoutView):
             record_audit_event(
                 user=request.user,
                 event_type="logout",
-                ip_address=request.META.get("REMOTE_ADDR"),
+                ip_address=client_ip(request),
                 user_agent=request.META.get("HTTP_USER_AGENT"),
             )
         return super().post(request, *args, **kwargs)
@@ -96,7 +97,7 @@ class UserPasswordChangeView(LoginRequiredMixin, PasswordChangeView):
             user=self.request.user,
             event_type="password_changed",
             metadata={"method": "authenticated_change"},
-            ip_address=self.request.META.get("REMOTE_ADDR"),
+            ip_address=client_ip(self.request),
             user_agent=self.request.META.get("HTTP_USER_AGENT"),
         )
         revoke_all_sessions(user=cast(User, self.request.user))
@@ -115,7 +116,7 @@ class UserPasswordResetConfirmView(PasswordResetConfirmView):
             user=user,
             event_type="password_changed",
             metadata={"method": "reset_token"},
-            ip_address=self.request.META.get("REMOTE_ADDR"),
+            ip_address=client_ip(self.request),
             user_agent=self.request.META.get("HTTP_USER_AGENT"),
         )
         revoke_all_sessions(user=user)
@@ -235,7 +236,7 @@ class TwoFactorVerifyView(LoginRequiredMixin, View):
 
     def post(self, request: HttpRequest) -> HttpResponse:
         user = cast(User, request.user)
-        ip = request.META.get("REMOTE_ADDR", "unknown")
+        ip = client_ip(request) or "unknown"
         ip_hash = sha256(ip.encode()).hexdigest()
         form = TwoFactorVerificationForm(request.POST)
         token = form.cleaned_data["token"].strip() if form.is_valid() else ""
@@ -286,7 +287,7 @@ class TwoFactorVerifyView(LoginRequiredMixin, View):
                         user=user,
                         event_type="two_factor_failure",
                         metadata={"method": "otp"},
-                        ip_address=request.META.get("REMOTE_ADDR"),
+                        ip_address=client_ip(request),
                         user_agent=request.META.get("HTTP_USER_AGENT"),
                     )
 

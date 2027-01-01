@@ -16,6 +16,11 @@ class UserManager(BaseUserManager[Any]):
         user.save(using=self._db)
         return user
 
+    def get_by_natural_key(self, username: str | None) -> Any:
+        """Find an account however its address was capitalised when it was made."""
+
+        return self.get(email__iexact=username)
+
     def create_superuser(
         self, email: str, password: str | None = None, **extra_fields: Any
     ) -> "User":
