@@ -8,12 +8,18 @@
 
 ### Security
 
+- Encrypt uploaded filenames, count login failures per client address, and stop CSV exports running as formulas ([#423](https://github.com/martinbha/meelo/pull/423)).
+- Resume interrupted key rotations and keep category rules working after a search-key rotation ([#423](https://github.com/martinbha/meelo/pull/423)).
 - Share two-factor attempt limits across workers and prevent simultaneous reuse of a verification code ([#421](https://github.com/martinbha/meelo/pull/421)).
 - Preserve enrolled two-factor devices and recovery codes in encrypted application backups ([#419](https://github.com/martinbha/meelo/pull/419)).
 - Run offline OCR within the worker memory budget using patched runtime dependencies ([#415](https://github.com/martinbha/meelo/pull/415)).
 
 ### Fixed
 
+- Start the Compose stack healthy, with writable uploads and working migrations and backups ([#423](https://github.com/martinbha/meelo/pull/423)).
+- Apply the newest category rule, and keep categories chosen by hand ([#423](https://github.com/martinbha/meelo/pull/423)).
+- Accept a failed or deleted screenshot again, and stop retrying one that always crashes the worker ([#423](https://github.com/martinbha/meelo/pull/423)).
+- Record a new transaction when a deleted row is accepted again ([#423](https://github.com/martinbha/meelo/pull/423)).
 - Keep reconciliation links consistent when a transaction is deleted ([#420](https://github.com/martinbha/meelo/pull/420)).
 - Show readable account, card and category names in financial selectors ([#418](https://github.com/martinbha/meelo/pull/418)).
 - Prevent conflicting transactions from merging when approval codes are reused ([#417](https://github.com/martinbha/meelo/pull/417)).
