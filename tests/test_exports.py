@@ -665,3 +665,23 @@ def test_a_stored_path_outside_the_root_is_refused(owner: Any, account: Any) -> 
     # The name is taken and re-resolved inside the root, so the escape fails to
     # reach anything outside it.
     assert export_file(record).parent == export_root()
+
+
+def test_csv_text_cannot_run_as_a_spreadsheet_formula() -> None:
+    import csv
+    import io
+
+    from apps.reports.exports import EXPORT_FIELDS, write_csv
+
+    row = dict.fromkeys(EXPORT_FIELDS, "")
+    row.update(merchant='=HYPERLINK("http://x")', notes="@SUM(A1)", counterparty="Plain")
+    row["amount_minor"] = -5  # type: ignore[assignment]
+    buffer = io.StringIO()
+
+    write_csv([row], buffer)
+
+    written = next(csv.DictReader(io.StringIO(buffer.getvalue())))
+    assert written["merchant"] == '\'=HYPERLINK("http://x")'
+    assert written["notes"] == "'@SUM(A1)"
+    assert written["counterparty"] == "Plain"
+    assert written["amount_minor"] == "-5"

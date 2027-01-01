@@ -284,6 +284,10 @@ it again. The currency is on every row so a reader can divide if they want to.
 columns move between versions cannot be diffed against last month's, which is
 most of why people export.
 
+**CSV text cannot run.** A shop chooses its own name, so a text cell starting with
+`=`, `+`, `-`, or `@` is written with a leading apostrophe, which spreadsheets
+read as "this is text". The JSON export keeps the exact value.
+
 **A plaintext file is temporary.** CSV and JSON exports are deleted an hour after
 generation whether or not anybody downloaded them. The reason they exist — so a
 person can save the data elsewhere — is finished within minutes; the risk is not.

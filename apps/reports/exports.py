@@ -155,6 +155,25 @@ def export_rows(
         yield export_row(transaction, data_key=data_key)
 
 
+#: Columns holding text somebody else may have written — a shop chooses its own
+#: name — as opposed to identifiers, dates and codes this system produced.
+FREE_TEXT_FIELDS: frozenset[str] = frozenset(
+    {"merchant", "counterparty", "category", "financial_account", "payment_instrument", "notes"}
+)
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _inert(value: Any) -> Any:
+    """Stop a spreadsheet from running a cell as a formula.
+
+    A leading apostrophe is the convention every spreadsheet reads as "this is
+    text". Only CSV needs it; the JSON export carries the exact value.
+    """
+
+    text = str(value)
+    return f"'{text}" if text.startswith(_FORMULA_STARTS) else value
+
+
 def write_csv(rows: Iterable[Mapping[str, Any]], destination: Any) -> int:
     """Write rows as CSV with the documented header. Returns the row count."""
 
@@ -162,7 +181,12 @@ def write_csv(rows: Iterable[Mapping[str, Any]], destination: Any) -> int:
     writer.writeheader()
     written = 0
     for row in rows:
-        writer.writerow(row)
+        writer.writerow(
+            {
+                name: _inert(value) if name in FREE_TEXT_FIELDS else value
+                for name, value in row.items()
+            }
+        )
         written += 1
     return written
 
