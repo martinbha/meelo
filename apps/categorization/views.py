@@ -77,6 +77,7 @@ class CategoryCorrectionView(LoginRequiredMixin, View):
                 scope=form.cleaned_data["scope"],
                 merchant=_merchant(transaction, data_key=data_key),
                 encryption_key=data_key,
+                key_version=int(getattr(request.user, "encryption_key_version", 1)),
                 # The same derivation import used, so the rule's index
                 # matches the one on the transaction it was written from.
                 blind_index_key=request_search_key(request),

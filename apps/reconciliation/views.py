@@ -48,6 +48,12 @@ def _data_key(request: HttpRequest) -> bytes:
     return request_data_key(request)
 
 
+def _key_version(request: HttpRequest) -> int:
+    """The version new envelopes are labelled with: the active key's."""
+
+    return int(getattr(request.user, "encryption_key_version", 1))
+
+
 class MatchQueueView(LoginRequiredMixin, View):
     """Everything reconciliation has proposed and nobody has decided yet."""
 
@@ -137,6 +143,7 @@ class MatchLinkView(LoginRequiredMixin, View):
                 right_observation_id=form.cleaned_data["right_observation"].pk,
                 match_type=form.cleaned_data["match_type"],
                 data_key=_data_key(request),
+                key_version=_key_version(request),
             )
         except ApplicationError as error:
             messages.error(request, error.public_message)
@@ -154,7 +161,12 @@ class MatchActionView(LoginRequiredMixin, View):
             raise Http404
         try:
             if action == "unlink":
-                unlink_match(match.pk, user=request.user, data_key=_data_key(request))
+                unlink_match(
+                    match.pk,
+                    user=request.user,
+                    data_key=_data_key(request),
+                    key_version=_key_version(request),
+                )
                 messages.success(request, "The match was unlinked and both rows can be reviewed.")
             elif action == "reject":
                 reject_match(match.pk, user=request.user)
@@ -167,10 +179,20 @@ class MatchActionView(LoginRequiredMixin, View):
                 confirm_duplicate_match(match.pk, user=request.user, winner_id=winner_id)
                 messages.success(request, "The duplicate was merged.")
             elif match.match_type == ReconciliationMatch.MatchType.INTERNAL_TRANSFER:
-                confirm_internal_transfer(match.pk, user=request.user, data_key=_data_key(request))
+                confirm_internal_transfer(
+                    match.pk,
+                    user=request.user,
+                    data_key=_data_key(request),
+                    key_version=_key_version(request),
+                )
                 messages.success(request, "The transfer was recorded as one event.")
             elif match.match_type == ReconciliationMatch.MatchType.REFUND_MATCH:
-                confirm_refund_match(match.pk, user=request.user, data_key=_data_key(request))
+                confirm_refund_match(
+                    match.pk,
+                    user=request.user,
+                    data_key=_data_key(request),
+                    key_version=_key_version(request),
+                )
                 messages.success(request, "The refund was applied to its purchase category.")
             else:
                 confirm_match(match.pk, user=request.user)
