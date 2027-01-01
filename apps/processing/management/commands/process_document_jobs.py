@@ -13,7 +13,6 @@ from apps.core.models import WorkerHeartbeat
 from apps.processing.cleanup import cleanup_stale_directories
 from apps.processing.services import process_one_job
 
-
 #: An upload writes its file before its row commits, so a directory no row claims
 #: may simply be younger than the row. Anything this old is not in flight.
 ORPHAN_GRACE = timedelta(minutes=15)
