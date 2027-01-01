@@ -136,6 +136,9 @@ environment:
 2. Set `DJANGO_ALLOWED_HOSTS` to the exact accepted hostnames. Do not use a
    wildcard.
 3. Set `DJANGO_CSRF_TRUSTED_ORIGINS` to the corresponding `https://` origins.
+   Leave `TRUSTED_PROXY_COUNT` at 1 while Caddy is the only proxy; login limits
+   count failures per client address read from `X-Forwarded-For`. Raise it only
+   if another proxy you run sits in front.
 4. Generate a unique high-entropy `DJANGO_SECRET_KEY` and provide database
    credentials through the deployment secret store, not an environment file in
    the repository.
