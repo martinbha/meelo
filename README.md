@@ -19,13 +19,13 @@ uv run python manage.py migrate
 uv run python manage.py create_private_user --email you@example.com --superuser
 ```
 
-**To deploy and run this, start with [RUNBOOK.md](RUNBOOK.md)** — installation,
+**To deploy and run this, start with [docs/runbook.md](docs/runbook.md)** — installation,
 scheduled maintenance, a restore walkthrough, troubleshooting by error, and what
 is deliberately out of scope.
 
 Field encryption is in [SECURITY.md](SECURITY.md), and database roles and
-networking are in [DATABASE.md](DATABASE.md). Operational procedures are in
-[OPERATIONS.md](OPERATIONS.md).
+networking are in [docs/database.md](docs/database.md). Operational procedures are in
+[docs/operations.md](docs/operations.md).
 
 The Compose deployment runs the web application, PostgreSQL, and the Caddy proxy
 by default. The processing worker is behind a profile, so it can be run on its

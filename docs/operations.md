@@ -202,7 +202,7 @@ To check that nothing has drifted without changing anything:
 uv run python manage.py rotate_encryption_keys --verify-only
 ```
 
-See [SECURITY.md](SECURITY.md) for why the ordering is what it is.
+See [SECURITY.md](../SECURITY.md) for why the ordering is what it is.
 
 ## Backup and restore
 
@@ -269,7 +269,7 @@ never do.
 
 Run `verify_backup` on every archive as it is written. Run a full restore
 rehearsal monthly. The disposable-database procedure and evidence checklist
-are in [docs/restore-rehearsal.md](docs/restore-rehearsal.md):
+are in [restore-rehearsal.md](restore-rehearsal.md):
 
 ```bash
 ./scripts/rehearse_restore.sh \

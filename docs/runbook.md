@@ -8,9 +8,9 @@ has depth, it lives elsewhere and is linked rather than repeated:
 
 | Topic | Document |
 | --- | --- |
-| Migrations, container topology, TLS, rotation, metrics | [OPERATIONS.md](OPERATIONS.md) |
-| Encryption envelope, blind indexes, threat model | [SECURITY.md](SECURITY.md) |
-| Database roles, networking, ownership | [DATABASE.md](DATABASE.md) |
+| Migrations, container topology, TLS, rotation, metrics | [operations.md](operations.md) |
+| Encryption envelope, blind indexes, threat model | [SECURITY.md](../SECURITY.md) |
+| Database roles, networking, ownership | [database.md](database.md) |
 
 ## What you are deploying
 
@@ -30,7 +30,7 @@ money down and paid for forever.
 
 `web` and `worker` share a private network with `postgres`; only `proxy` sits on
 the edge. The database port is never published. See
-[OPERATIONS.md](OPERATIONS.md#container-topology) for the details.
+[operations.md](operations.md#container-topology) for the details.
 
 ---
 
@@ -66,7 +66,7 @@ that can read and write rows but cannot alter a table; migrations connect as a
 role that can; backups connect as a role that can only read. A SQL injection in
 the application therefore cannot drop a table, and a leaked backup credential
 cannot write one. `deploy/postgres/init/10-roles.sh` creates them on first boot.
-See [DATABASE.md](DATABASE.md#roles) for exactly what each one may do.
+See [database.md](database.md#roles) for exactly what each one may do.
 
 ### 3. The master key
 
@@ -96,7 +96,7 @@ sudo chown 10001:10001 /srv/finance/master.key
 Store it in a password manager or on offline media. Do not store it in the same
 backup as the database: an archive containing both the lock and its key is a
 plaintext archive with extra steps. See
-[OPERATIONS.md](OPERATIONS.md#what-is-deliberately-not).
+[operations.md](operations.md#what-is-deliberately-not).
 
 `chmod 600` is not advice. The application checks the mode before it reads the
 file and refuses to start if anyone but the owner can read it, naming the path
@@ -110,7 +110,7 @@ to a path in an environment file:
 - a **systemd credential**, if the application runs as a unit with
   `LoadCredential=field_encryption_master_key:/path/to/key`.
 
-Setting `FIELD_ENCRYPTION_MASTER_KEY_FILE` overrides both. [SECURITY.md](SECURITY.md)
+Setting `FIELD_ENCRYPTION_MASTER_KEY_FILE` overrides both. [SECURITY.md](../SECURITY.md)
 has the trade-offs.
 
 ### 3a. Check the key still opens what it opened
@@ -264,7 +264,7 @@ command from issue #235 has been deployed.
 | Daily | `purge_expired_exports` | Deletes generated exports past their window. |
 | Daily | `create_backup` | See below. |
 | Weekly | `prune_audit_events` | Trims the audit log to its retention window. |
-| Yearly | `rotate_encryption_keys` | See [OPERATIONS.md](OPERATIONS.md#key-rotation). |
+| Yearly | `rotate_encryption_keys` | See [operations.md](operations.md#key-rotation). |
 
 A screenshot of a bank app is the most sensitive artefact in the system and the
 least useful once parsed. Retention defaults to deleting it as soon as
@@ -286,7 +286,7 @@ debugged, not as a default.
 
 Every reading is a number. There is no field a merchant name or a filename could
 travel in, which is what makes it safe to ship these to a dashboard. See
-[OPERATIONS.md](OPERATIONS.md#metrics-and-observability).
+[operations.md](operations.md#metrics-and-observability).
 
 ---
 
@@ -345,7 +345,7 @@ master key before the application starts:
 ### The restore walkthrough
 
 For a complete disposable-database drill, follow
-[docs/restore-rehearsal.md](docs/restore-rehearsal.md). The shorter sequence
+[restore-rehearsal.md](restore-rehearsal.md). The shorter sequence
 below is the same restore path used for an outage.
 
 Practise this before you need it. On a machine that is not the production host:
@@ -443,7 +443,7 @@ with its final error code.
 | `KeyManagementError` | The master key is unreadable or the wrong length. | Check the path, permissions, and that the file is 32 bytes base64-encoded. |
 | `InvalidCiphertextError` | Authentication tag failed. | The row is being decrypted with the wrong key, **or** it was tampered with. Do not "fix" it by re-encrypting — find out which. |
 | `EncryptionError` | The user has no active data key. | `rotate_encryption_keys --email <address>`. |
-| `BlindIndexError` | A search index was built with a different key. | Blind indexes are versioned and move with the key. See [SECURITY.md](SECURITY.md#blind-indexes-move-with-the-key). |
+| `BlindIndexError` | A search index was built with a different key. | Blind indexes are versioned and move with the key. See [SECURITY.md](../SECURITY.md#blind-indexes-move-with-the-key). |
 | `BackupError` | Wrong passphrase, or a corrupt archive. | `verify_backup` distinguishes the two. |
 
 `InvalidCiphertextError` deserves emphasis. AES-GCM fails closed: it does not
@@ -506,7 +506,7 @@ docker compose --profile processing up -d --build
 
 Migrations run as the migration role, not the application role, so the
 application cannot alter its own schema at runtime. Roll-forward is the expected
-path; [OPERATIONS.md](OPERATIONS.md#rolling-back-an-application-migration)
+path; [operations.md](operations.md#rolling-back-an-application-migration)
 covers going back when it is not.
 
 Take a backup before the migration, not after. A backup taken after a migration
