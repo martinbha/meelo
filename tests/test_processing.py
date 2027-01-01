@@ -510,3 +510,23 @@ def test_worker_requeues_failed_document_before_automatic_retry(user: Any) -> No
     assert document.processing_status == SourceDocument.Status.FAILED
     assert document.processing_attempt_count == 1
     assert job.status == ProcessingJob.Status.QUEUED
+
+
+@pytest.mark.django_db
+def test_worker_startup_leaves_an_upload_that_has_not_committed_yet(
+    settings: Any, tmp_path: Any
+) -> None:
+    """The file is on disk before its row is visible, so youth is not orphanhood."""
+
+    settings.DOCUMENT_TMP_ROOT = tmp_path
+    fresh, abandoned = tmp_path / str(uuid4()), tmp_path / str(uuid4())
+    for directory in (fresh, abandoned):
+        directory.mkdir()
+        (directory / "original.png").write_bytes(b"image")
+    long_ago = timezone.now().timestamp() - 3600
+    os.utime(abandoned, (long_ago, long_ago))
+
+    call_command("process_document_jobs", once=True)
+
+    assert fresh.exists()
+    assert not abandoned.exists()
