@@ -13,7 +13,9 @@ def test_login_uses_shared_template_shell(client: Client) -> None:
     assert response.status_code == 200
     assert 'id="main-content"' in content
     assert 'hx-boost="true"' in content
-    assert "htmx.org@2.0.4" in content
+    assert 'src="/static/js/vendor/htmx-2.0.4.min.js"' in content
+    # The production policy is script-src 'self': anything else never runs.
+    assert "https://" not in content.split("</head>")[0]
     assert 'href="/static/css/app.css"' in content
     assert 'src="/static/js/app.js"' in content
     assert 'name="csrfmiddlewaretoken"' in content
@@ -80,3 +82,16 @@ def test_htmx_navigation_returns_content_without_duplicate_shell(
     assert 'id="transactions-heading"' in content
     assert "<!doctype html>" not in content
     assert "<header" not in content
+
+
+def test_every_page_has_a_partial_form_for_boosted_navigation() -> None:
+    """A page that always brings the whole shell would nest it inside itself."""
+
+    for template in (settings.BASE_DIR / "templates").rglob("*.html"):
+        assert '{% extends "base.html" %}' not in template.read_text(), template.name
+
+
+def test_decrypted_pages_are_not_kept_in_browser_storage(client: Client) -> None:
+    content = client.get(reverse("login")).content.decode()
+
+    assert '"historyCacheSize":0' in content

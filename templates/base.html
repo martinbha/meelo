@@ -7,7 +7,9 @@
     <meta name="description" content="Private personal finance workspace">
     <title>{% block title %}Finance workspace{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'css/app.css' %}">
-    <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+    {# Nothing decrypted is kept in browser storage, nothing is evaluated or styled inline, and a refused form still shows why. #}
+    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
+    <script src="{% static 'js/vendor/htmx-2.0.4.min.js' %}" defer></script>
     <script src="{% static 'js/app.js' %}" defer></script>
   </head>
   <body hx-boost="true" hx-target="#main-content" hx-indicator="#global-progress">

@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends base_template %}
 {% block title %}Export your data{% endblock %}
 
 {% block content %}
@@ -54,7 +54,7 @@
             <td>{{ export.row_count }}</td>
             <td>{{ export.file_size }} bytes</td>
             <td>{{ export.expires_at|date:"H:i" }}</td>
-            <td><a href="{% url 'export-download' pk=export.pk %}">Download</a></td>
+            <td><a href="{% url 'export-download' pk=export.pk %}" hx-boost="false">Download</a></td>
             <td>
               <form method="post" action="{% url 'export-delete' pk=export.pk %}"
                     hx-boost="false">
