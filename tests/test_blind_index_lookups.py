@@ -50,6 +50,9 @@ from tests.factories import make_account, make_document, make_ocr_run, make_user
 
 pytestmark = pytest.mark.django_db
 
+#: The account every fixture row hangs off is indexed too: its name and institution.
+ACCOUNT_TOKENS = 2
+
 MERCHANT = "스타벅스 강남점"
 COUNTERPARTY = "김대성"
 
@@ -291,7 +294,7 @@ def test_the_backfill_indexes_rows_written_before_the_column_existed(
     report = backfill_user(user=owner, data_key=data_key, search_key=search_key, batch_size=2)
 
     assert report.is_clean
-    assert report.tokens_written == 2 * len(rows)
+    assert report.tokens_written == 2 * len(rows) + ACCOUNT_TOKENS
     assert CanonicalTransaction.objects.filter(merchant_blind_index=lookup).count() == len(rows)
 
 
@@ -325,7 +328,7 @@ def test_an_interrupted_backfill_resumes_without_redoing_finished_rows(
 
     report = backfill_user(user=owner, data_key=data_key, search_key=search_key, batch_size=2)
 
-    assert report.tokens_written == 2 * 3
+    assert report.tokens_written == 2 * 3 + ACCOUNT_TOKENS
     assert CanonicalTransaction.objects.filter(merchant_blind_index=lookup).count() == len(rows)
 
 
@@ -336,7 +339,7 @@ def test_a_dry_run_reports_without_writing(owner: Any, data_key: bytes, search_k
         user=owner, data_key=data_key, search_key=search_key, batch_size=2, dry_run=True
     )
 
-    assert report.tokens_written == 6
+    assert report.tokens_written == 6 + ACCOUNT_TOKENS
     assert not CanonicalTransaction.objects.exclude(merchant_blind_index="").exists()
 
 

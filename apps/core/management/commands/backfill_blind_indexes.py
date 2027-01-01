@@ -26,14 +26,22 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Protocol
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction as db_transaction
 
-from apps.core.blind_index import SearchKey
+from apps.core.blind_index import SearchKey, blind_index
+from apps.core.errors import InvalidRequestError
 from apps.core.key_management import get_user_search_key, load_master_key
-from apps.core.searchable import approval_code_index, counterparty_index, identifier_index
+from apps.core.searchable import (
+    approval_code_index,
+    counterparty_index,
+    identifier_index,
+    institution_index,
+    normalize_name,
+)
 from apps.users.models import User
 
 
@@ -46,7 +54,38 @@ class Indexer(Protocol):
 def _merchant(value: str, *, user_id: Any, key: SearchKey | bytes) -> str:
     from apps.categorization.normalization import merchant_blind_index
 
-    return merchant_blind_index(value, user_id=user_id, key=key) if value else ""
+    if not value:
+        return ""
+    try:
+        return merchant_blind_index(value, user_id=user_id, key=key)
+    except InvalidRequestError:
+        # Text that normalizes to nothing was never indexed, and one such row
+        # must not stop the rebuild of every other.
+        return ""
+
+
+def _name(value: str, *, user_id: Any, key: SearchKey | bytes, label: str) -> str:
+    """The token :func:`apps.core.names.name_index` writes for one model's names."""
+
+    if not value:
+        return ""
+    return blind_index("identifier", f"{label}:{normalize_name(value)}", user_id=user_id, key=key)
+
+
+def _rule_pattern(record: Any, value: str, *, key: SearchKey | bytes) -> str:
+    from apps.categorization.services import rule_pattern_index
+
+    return (
+        rule_pattern_index(record.rule_type, value, user_id=record.user_id, key=key)
+        if value
+        else ""
+    )
+
+
+class RecordIndexer(Protocol):
+    """For a token that depends on more of the row than the value itself."""
+
+    def __call__(self, record: Any, value: str, *, key: SearchKey | bytes) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +94,14 @@ class IndexedColumn:
 
     index_column: str
     source_column: str
-    indexer: Indexer
+    indexer: Indexer | None = None
+    record_indexer: RecordIndexer | None = None
+
+    def build(self, record: Any, value: str, *, key: SearchKey | bytes) -> str:
+        if self.record_indexer is not None:
+            return self.record_indexer(record, value, key=key)
+        assert self.indexer is not None
+        return self.indexer(value, user_id=record.user_id, key=key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +140,56 @@ INDEXED_MODELS: tuple[IndexedModel, ...] = (
     ),
     IndexedModel(
         "financial_accounts.FinancialAccount",
-        (IndexedColumn("identifier_blind_index", "masked_identifier_encrypted", identifier_index),),
+        (
+            IndexedColumn(
+                "name_blind_index",
+                "name_encrypted",
+                partial(_name, label="financial_accounts.financialaccount"),
+            ),
+            IndexedColumn("institution_blind_index", "institution_encrypted", institution_index),
+            IndexedColumn(
+                "identifier_blind_index", "masked_identifier_encrypted", identifier_index
+            ),
+        ),
+    ),
+    IndexedModel(
+        "instruments.PaymentInstrument",
+        (
+            IndexedColumn(
+                "name_blind_index",
+                "name_encrypted",
+                partial(_name, label="instruments.paymentinstrument"),
+            ),
+        ),
+    ),
+    IndexedModel(
+        "categorization.Category",
+        (
+            IndexedColumn(
+                "name_blind_index",
+                "name_encrypted",
+                partial(_name, label="categorization.category"),
+            ),
+        ),
+    ),
+    IndexedModel(
+        "categorization.MerchantAlias",
+        (
+            IndexedColumn("alias_blind_index", "alias_encrypted", _merchant),
+            IndexedColumn(
+                "normalized_merchant_blind_index", "normalized_merchant_encrypted", _merchant
+            ),
+        ),
+    ),
+    IndexedModel(
+        "categorization.CategoryRule",
+        (
+            IndexedColumn(
+                "merchant_pattern_blind_index",
+                "merchant_pattern_encrypted",
+                record_indexer=_rule_pattern,
+            ),
+        ),
     ),
 )
 
@@ -159,7 +254,7 @@ def backfill_user(
                                 f"{spec.label}:{record.pk}:{column.source_column}: {error}"
                             )
                             continue
-                        expected = column.indexer(plaintext, user_id=record.user_id, key=search_key)
+                        expected = column.build(record, plaintext, key=search_key)
                         if getattr(record, column.index_column) == expected:
                             continue
                         setattr(record, column.index_column, expected)

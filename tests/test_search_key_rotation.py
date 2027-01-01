@@ -237,7 +237,8 @@ def test_the_reindex_is_resumable_and_records_progress(
     )
 
     assert report.is_clean
-    assert report.tokens_rebuilt == 5
+    # Five merchants, plus the account's own name and institution.
+    assert report.tokens_rebuilt == 5 + 2
     checkpoint = RotationCheckpoint.objects.get(
         user=owner,
         key_kind="search",
@@ -347,3 +348,75 @@ def test_a_dry_run_creates_no_key_and_writes_nothing(
     assert not RotationCheckpoint.objects.exists()
     assert dict(CanonicalTransaction.objects.values_list("pk", "merchant_blind_index")) == before
     assert "Nothing was written" in capsys.readouterr().out
+
+
+def test_every_keyed_index_is_rebuilt_by_a_rotation() -> None:
+    """An index missing here stops matching the moment the old key is retired."""
+
+    from django.apps import apps
+
+    from apps.core.management.commands.backfill_blind_indexes import INDEXED_MODELS
+
+    covered = {
+        f"{spec.label.lower()}.{column.index_column}"
+        for spec in INDEXED_MODELS
+        for column in spec.columns
+    }
+    declared = {
+        f"{model._meta.label_lower}.{field.name}"
+        for model in apps.get_models()
+        for field in model._meta.concrete_fields
+        if field.name.endswith("_blind_index")
+    }
+    # Ledger names are reached through the financial account or a fixed system
+    # string, and are never looked up with a token built from a key.
+    unkeyed = {"ledger.chartofaccounts.name_blind_index", "ledger.ledgeraccount.name_blind_index"}
+    assert declared - unkeyed == covered
+
+
+def test_rules_aliases_and_names_survive_rotation_and_retirement(
+    owner: Any, data_key: bytes, master_key: bytes
+) -> None:
+    from apps.categorization.engine import CategorySource, classify
+    from apps.categorization.models import Category
+    from apps.categorization.services import create_exact_merchant_rule
+    from apps.core.names import name_index
+
+    old = get_user_search_keys(user=owner, master_key=master_key)[1]
+    category = Category(
+        user=owner,
+        name_blind_index=name_index(Category, "Coffee", owner, old),
+        category_type=Category.CategoryType.EXPENSE,
+    )
+    category.encrypt_fields({"name_encrypted": "Coffee"}, key=data_key)
+    category.save()
+    create_exact_merchant_rule(
+        user=owner,
+        merchant=MERCHANT,
+        category=category,
+        encryption_key=data_key,
+        blind_index_key=old,
+        key_version=1,
+    )
+    add_rows(owner, data_key, old, 1)
+
+    call_command("rotate_search_key", email=owner.email)
+    call_command("rotate_search_key", email=owner.email, retire=True)
+
+    new = get_user_search_keys(user=owner, master_key=master_key)[2]
+    category.refresh_from_db()
+    assert category.name_blind_index == name_index(Category, "Coffee", owner, new)
+    transaction = CanonicalTransaction.objects.get(user=owner)
+    assert classify(transaction, user=owner).source == CategorySource.USER_RULE
+
+
+def test_an_interrupted_reindex_finishes_under_the_same_key(
+    owner: Any, data_key: bytes, master_key: bytes
+) -> None:
+    add_rows(owner, data_key, get_user_search_keys(user=owner, master_key=master_key)[1], 2)
+    provision_next_search_key(user=owner, actor=owner, master_key=master_key)
+
+    call_command("rotate_search_key", email=owner.email)
+
+    assert active_search_key_version(user=owner) == 2
+    assert stale_token_count(user=owner, key_version=2) == 0
