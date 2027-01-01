@@ -138,7 +138,11 @@ jobs:
       - name: Audit locked dependencies
         run: |
           uv export --frozen --no-dev --format requirements-txt -o /tmp/requirements.txt
-          uv run --with pip-audit pip-audit --strict -r /tmp/requirements.txt
+          # CVE-2026-137940: Pillow's ImageMath crashes dividing by -1. No fixed
+          # release exists and nothing here uses ImageMath. Remove this exception
+          # as soon as a patched Pillow is published.
+          uv run --with pip-audit pip-audit --strict \
+            --ignore-vuln CVE-2026-137940 -r /tmp/requirements.txt
 
       - name: Build application image
         run: docker build --tag finance-ocr:ci .
