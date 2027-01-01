@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
+import traceback
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
@@ -23,6 +25,30 @@ def _request_id(request: HttpRequest) -> str:
     if _REQUEST_ID_PATTERN.fullmatch(candidate):
         return candidate
     return str(uuid.uuid4())
+
+
+def _describe(exception: BaseException) -> str:
+    """What failed and where, without what it said.
+
+    An exception's message can quote a merchant or an amount, so it is never
+    logged. Its type and the last line of our own code it passed through cannot,
+    and they are what somebody needs to find the fault.
+    """
+
+    frames = traceback.extract_tb(exception.__traceback__)
+    root = str(settings.BASE_DIR)
+    own = [
+        frame
+        for frame in frames
+        if frame.filename.startswith(root) and "site-packages" not in frame.filename
+    ]
+    name = f"{type(exception).__module__}.{type(exception).__qualname__}"
+    if not (own or frames):
+        return name
+    frame = (own or frames)[-1]
+    path = Path(frame.filename)
+    shown = path.relative_to(root) if own else Path(path.name)
+    return f"{name} in {frame.name} ({shown} line {frame.lineno})"
 
 
 def _error_response(request: HttpRequest, error: ApplicationError) -> HttpResponse:
@@ -89,7 +115,8 @@ class ErrorHandlingMiddleware:
                 return None
             # Exception messages can contain arbitrary financial text, not just
             # labeled values that the structured log redactor can recognize.
-            logger.error("Unhandled application request failure")
+            failure = _describe(exception)
+            logger.error("Unhandled application request failure: %s", failure)
             return _error_response(request, InternalServerError("An unexpected error occurred."))
 
         logger.warning("Application request failed: %s", error.code)

@@ -143,3 +143,18 @@ def test_bound_form_errors_are_not_replaced_by_exception_handling(client: Client
     assert response.status_code == 200
     assert form.errors
     assert "X-Error-Code" not in response
+
+
+def test_an_unexpected_failure_logs_what_and_where_but_not_what_it_said() -> None:
+    from apps.core.middleware import _describe
+
+    def fail() -> None:
+        raise ValueError("스타벅스 42900")
+
+    try:
+        fail()
+    except ValueError as error:
+        described = _describe(error)
+
+    assert "ValueError in fail (tests/test_request_errors.py line" in described
+    assert "42900" not in described
