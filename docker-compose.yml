@@ -1,20 +1,35 @@
+# Every setting .env.example documents has to appear here: Compose reads .env for
+# interpolation only, so a variable missing from this list is silently ignored.
+x-app-environment: &app-environment
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
+  DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-Asia/Seoul}
+  DATABASE_ENGINE: django.db.backends.postgresql
+  POSTGRES_DB: ${POSTGRES_DB:-finance_ocr}
+  POSTGRES_USER: ${POSTGRES_APP_USER:-finance_app}
+  POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set}
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  DOCUMENT_TMP_ROOT: /run/finance-ocr
+  FIELD_ENCRYPTION_MASTER_KEY_FILE: /run/secrets/field_encryption_master_key
+  DJANGO_SECURE_SSL_REDIRECT: ${DJANGO_SECURE_SSL_REDIRECT:-true}
+  DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-31536000}
+  DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+  TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+  DATABASE_CONN_MAX_AGE: ${DATABASE_CONN_MAX_AGE:-60}
+  AUTOMATIC_RECONCILIATION_MERGE_ENABLED: ${AUTOMATIC_RECONCILIATION_MERGE_ENABLED:-false}
+  WORKER_HEARTBEAT_STALE_SECONDS: ${WORKER_HEARTBEAT_STALE_SECONDS:-180}
+  PROCESSING_STUCK_AFTER_SECONDS: ${PROCESSING_STUCK_AFTER_SECONDS:-900}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+
 services:
   web:
     build: .
     command: ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000"]
     environment:
-      DJANGO_SETTINGS_MODULE: config.settings.production
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}
-      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
-      DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-Asia/Seoul}
-      DATABASE_ENGINE: django.db.backends.postgresql
-      POSTGRES_DB: ${POSTGRES_DB:-finance_ocr}
-      POSTGRES_USER: ${POSTGRES_APP_USER:-finance_app}
-      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      DOCUMENT_TMP_ROOT: /run/finance-ocr
-      FIELD_ENCRYPTION_MASTER_KEY_FILE: /run/secrets/field_encryption_master_key
+      <<: *app-environment
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,7 +55,10 @@ services:
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/', timeout=5)",
+          # Speaks as the proxy would: an accepted Host, and the forwarded
+          # protocol that stops Django redirecting this to an HTTPS listener
+          # gunicorn does not have.
+          "import os, urllib.request as r; host = os.environ['DJANGO_ALLOWED_HOSTS'].split(',')[0].strip().lstrip('.'); r.urlopen(r.Request('http://127.0.0.1:8000/health/', headers={'Host': host, 'X-Forwarded-Proto': 'https'}), timeout=5)",
         ]
       interval: 10s
       timeout: 5s
@@ -51,18 +69,7 @@ services:
     command: ["python", "manage.py", "process_document_jobs"]
     profiles: ["processing"]
     environment:
-      DJANGO_SETTINGS_MODULE: config.settings.production
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}
-      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost}
-      DJANGO_TIME_ZONE: ${DJANGO_TIME_ZONE:-Asia/Seoul}
-      DATABASE_ENGINE: django.db.backends.postgresql
-      POSTGRES_DB: ${POSTGRES_DB:-finance_ocr}
-      POSTGRES_USER: ${POSTGRES_APP_USER:-finance_app}
-      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      DOCUMENT_TMP_ROOT: /run/finance-ocr
-      FIELD_ENCRYPTION_MASTER_KEY_FILE: /run/secrets/field_encryption_master_key
+      <<: *app-environment
     depends_on:
       postgres:
         condition: service_healthy
@@ -95,6 +102,53 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # One-shot schema changes, as the only role that may make them. Run with
+  # `docker compose run --rm migrate`; `up` never starts it.
+  migrate:
+    build: .
+    command: ["python", "manage.py", "migrate", "--database=migration"]
+    profiles: ["tools"]
+    environment:
+      <<: *app-environment
+      POSTGRES_MIGRATION_USER: ${POSTGRES_MIGRATION_USER:-finance_migrate}
+      POSTGRES_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?POSTGRES_MIGRATION_PASSWORD must be set}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    secrets:
+      - field_encryption_master_key
+    read_only: true
+    networks:
+      - internal
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+
+  # One-shot backups, as a role that can only read. Kept out of `web` so the
+  # process facing the network never sees the archives.
+  backup:
+    build: .
+    entrypoint: ["python", "manage.py"]
+    command: ["create_backup", "--help"]
+    profiles: ["tools"]
+    environment:
+      <<: *app-environment
+      POSTGRES_USER: ${POSTGRES_BACKUP_USER:-finance_backup}
+      POSTGRES_PASSWORD: ${POSTGRES_BACKUP_PASSWORD:?POSTGRES_BACKUP_PASSWORD must be set}
+      MEELO_BACKUP_PASSPHRASE: ${MEELO_BACKUP_PASSPHRASE:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - finance_ocr_tmp:/run/finance-ocr
+      - ${BACKUP_DIR:-./backups}:/backups
+    secrets:
+      - field_encryption_master_key
+    read_only: true
+    networks:
+      - internal
+    tmpfs:
+      - /tmp:mode=1777,size=512m
 
   postgres:
     image: postgres:17-alpine
@@ -172,7 +226,8 @@ volumes:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: size=512m,mode=0700
+      # Owned by the image's `app` user; a root-owned mount refuses every upload.
+      o: size=512m,mode=0700,uid=10001,gid=10001
   postgres_data:
 
 secrets:

@@ -118,7 +118,9 @@ The `finance_ocr_tmp` volume is mounted at `/run/finance-ocr` in both `web` and
 `worker`. Upload requests write private per-document directories into that
 mount, and the worker reads and removes the same files during processing. The
 volume is backed by an in-memory `tmpfs`; it is not a repository path or public
-media directory and is discarded when the Docker volume is removed.
+media directory and is discarded when the Docker volume is removed. It is mounted
+as uid 10001, the image's `app` user. Docker keeps a volume's original options, so
+after changing them remove the old volume with `docker volume rm` first.
 
 Do not replace the two mounts with separate volumes. Both processes must resolve
 `DOCUMENT_TMP_ROOT` to the same private storage namespace. Directory and file

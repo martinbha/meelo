@@ -33,7 +33,9 @@ COPY manage.py ./manage.py
 
 RUN DJANGO_SETTINGS_MODULE=config.settings.base uv run --no-sync python manage.py collectstatic --noinput
 
-RUN addgroup --system app && adduser --system --ingroup app app \
+# A fixed identity, because the shared tmpfs volume, the master-key file, and the
+# backup directory all have to be owned by it from outside the image.
+RUN addgroup --system --gid 10001 app && adduser --system --uid 10001 --ingroup app app \
     && chown -R app:app /app
 
 USER app

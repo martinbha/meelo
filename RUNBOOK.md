@@ -90,6 +90,13 @@ escrow, and no support address. Losing this file means the database is
 ciphertext forever — which is the property that makes the encryption worth
 having, and the reason it will not make an exception for you.
 
+The containers run as uid 10001 and read this file directly, so it has to belong
+to that user as well as being private:
+
+```bash
+sudo chown 10001:10001 /srv/finance/master.key
+```
+
 Store it in a password manager or on offline media. Do not store it in the same
 backup as the database: an archive containing both the lock and its key is a
 plaintext archive with extra steps. See
@@ -126,14 +133,18 @@ command exits non-zero if anything fails, so it can go in a cron entry.
 
 ### 4. Bring the stack up
 
+Apply the schema first. The health check reads the database, so `web` stays
+unhealthy, and the proxy does not start, until the tables exist. This runs once,
+as the migration role:
+
 ```bash
-docker compose up -d --build
+docker compose run --rm --build migrate
 ```
 
-Then apply the schema and create the account:
+Then start everything, including the worker, and create the account:
 
 ```bash
-docker compose exec web python manage.py migrate
+docker compose --profile processing up -d --build
 ```
 
 ```bash
@@ -286,12 +297,23 @@ travel in, which is what makes it safe to ship these to a dashboard. See
 
 ## Backup
 
+Archives are written to `BACKUP_DIR` on the host (`./backups` by default), which
+has to exist and belong to the container's user:
+
 ```bash
-docker compose exec -e MEELO_BACKUP_PASSPHRASE web python manage.py create_backup /backups/$(date +%F).enc
+sudo install -d -o 10001 -g 10001 -m 0700 ./backups
 ```
 
+```bash
+docker compose run --rm backup create_backup /backups/$(date +%F).enc
+```
+
+The `backup` service connects as `finance_backup`, which can read and not write.
+The whole archive comes from one database snapshot, so the application can stay
+up while it runs.
+
 The passphrase comes from `MEELO_BACKUP_PASSPHRASE` rather than a prompt, so the
-command can be scheduled. Pass it through from the host's environment as above —
+command can be scheduled. Compose passes it through from the host's environment —
 writing it into a cron line puts it in a file, and writing it into the compose
 file puts it in the repository.
 
@@ -300,7 +322,7 @@ passphrase you supply — **not** under the master key. Verify it without
 restoring:
 
 ```bash
-docker compose exec web python manage.py verify_backup /backups/2026-08-18.enc
+docker compose run --rm backup verify_backup /backups/2026-08-18.enc
 ```
 
 An unverified backup is a hope. `verify_backup` checks the archive's integrity
@@ -480,11 +502,11 @@ Each of these was considered and left out, with a reason:
 ## Upgrading
 
 ```bash
-git pull && docker compose up -d --build
+git pull && docker compose run --rm --build migrate
 ```
 
 ```bash
-docker compose exec web python manage.py migrate
+docker compose --profile processing up -d --build
 ```
 
 Migrations run as the migration role, not the application role, so the
