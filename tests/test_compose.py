@@ -1,5 +1,6 @@
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -126,7 +127,9 @@ def test_the_role_bootstrap_grants_least_privilege() -> None:
     assert "REVOKE ALL ON SCHEMA public FROM PUBLIC" in script
     assert "REVOKE ALL ON DATABASE" in script
     # And a table created by the next migration is covered too.
-    assert script.count("ALTER DEFAULT PRIVILEGES") == 4
+    assert script.count("ALTER DEFAULT PRIVILEGES") == 5
+    # pg_dump needs sequence positions as well as rows.
+    assert "GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO finance_backup" in script
 
 
 def test_role_passwords_are_never_interpolated_into_sql() -> None:
@@ -273,3 +276,73 @@ def test_image_smoke_does_not_remove_a_successful_container(
     assert result == 0
     assert len(calls) == 1
     assert calls[0][:2] == ["docker", "run"]
+
+
+def _compose() -> dict[str, Any]:
+    import yaml
+
+    loaded: dict[str, Any] = yaml.safe_load((PROJECT_ROOT / "docker-compose.yml").read_text())
+    return loaded
+
+
+def test_the_temp_volume_belongs_to_the_image_user() -> None:
+    """A root-owned mount refuses every upload the non-root process makes."""
+
+    options = _compose()["volumes"]["finance_ocr_tmp"]["driver_opts"]["o"]
+    dockerfile = (PROJECT_ROOT / "Dockerfile").read_text()
+
+    assert "uid=10001,gid=10001" in options
+    assert "--uid 10001" in dockerfile
+    assert "--gid 10001" in dockerfile
+
+
+@pytest.mark.django_db
+def test_the_web_health_check_is_accepted_by_production_settings(
+    client: Any, settings: Any
+) -> None:
+    """Run the real probe's headers against a real-domain, HTTPS-only deployment."""
+
+    probe = _compose()["services"]["web"]["healthcheck"]["test"][-1]
+    assert "'X-Forwarded-Proto': 'https'" in probe
+    assert "DJANGO_ALLOWED_HOSTS" in probe
+
+    settings.SECURE_SSL_REDIRECT = True
+    settings.SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    settings.ALLOWED_HOSTS = ["finance.example.com"]
+    response = client.get(
+        "/health/", headers={"host": "finance.example.com", "x-forwarded-proto": "https"}
+    )
+
+    assert response.status_code == 200
+
+
+def test_every_documented_setting_reaches_the_application() -> None:
+    environment = _compose()["services"]["web"]["environment"]
+
+    for name in (
+        "DJANGO_SECURE_SSL_REDIRECT",
+        "DJANGO_HSTS_SECONDS",
+        "DJANGO_CSRF_TRUSTED_ORIGINS",
+        "TRUSTED_PROXY_COUNT",
+        "AUTOMATIC_RECONCILIATION_MERGE_ENABLED",
+        "WORKER_HEARTBEAT_STALE_SECONDS",
+        "PROCESSING_STUCK_AFTER_SECONDS",
+        "SENTRY_DSN",
+        "SENTRY_ENVIRONMENT",
+    ):
+        assert name in environment
+
+
+def test_only_the_migrate_service_holds_the_migration_password() -> None:
+    services = _compose()["services"]
+
+    assert "--database=migration" in services["migrate"]["command"]
+    for name in ("web", "worker", "backup"):
+        assert "POSTGRES_MIGRATION_PASSWORD" not in services[name]["environment"]
+
+
+def test_backups_use_the_read_only_role_and_a_writable_mount() -> None:
+    backup = _compose()["services"]["backup"]
+
+    assert "POSTGRES_BACKUP_USER" in backup["environment"]["POSTGRES_USER"]
+    assert any(volume.endswith(":/backups") for volume in backup["volumes"])

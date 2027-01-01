@@ -118,7 +118,9 @@ The `finance_ocr_tmp` volume is mounted at `/run/finance-ocr` in both `web` and
 `worker`. Upload requests write private per-document directories into that
 mount, and the worker reads and removes the same files during processing. The
 volume is backed by an in-memory `tmpfs`; it is not a repository path or public
-media directory and is discarded when the Docker volume is removed.
+media directory and is discarded when the Docker volume is removed. It is mounted
+as uid 10001, the image's `app` user. Docker keeps a volume's original options, so
+after changing them remove the old volume with `docker volume rm` first.
 
 Do not replace the two mounts with separate volumes. Both processes must resolve
 `DOCUMENT_TMP_ROOT` to the same private storage namespace. Directory and file
@@ -134,6 +136,9 @@ environment:
 2. Set `DJANGO_ALLOWED_HOSTS` to the exact accepted hostnames. Do not use a
    wildcard.
 3. Set `DJANGO_CSRF_TRUSTED_ORIGINS` to the corresponding `https://` origins.
+   Leave `TRUSTED_PROXY_COUNT` at 1 while Caddy is the only proxy; login limits
+   count failures per client address read from `X-Forwarded-For`. Raise it only
+   if another proxy you run sits in front.
 4. Generate a unique high-entropy `DJANGO_SECRET_KEY` and provide database
    credentials through the deployment secret store, not an environment file in
    the repository.
@@ -187,7 +192,9 @@ uv run python manage.py rotate_encryption_keys --email you@example.com --retire
 
 The first run leaves both keys in place. `--retire` removes the superseded key
 only after every value has been read back under the new one. If a run is
-interrupted, run it again — rotation resumes from the envelopes themselves.
+interrupted, run it again — it finishes the version it had started before it will
+begin another. Adding `--retire` to a finished rotation only removes the old key;
+it does not rotate a second time. `rotate_search_key` resumes the same way.
 
 To check that nothing has drifted without changing anything:
 

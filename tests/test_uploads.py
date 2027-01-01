@@ -30,6 +30,23 @@ def user(db: Any) -> Any:
     return get_user_model().objects.create_user("uploader@example.com", password="password")
 
 
+@pytest.fixture
+def unlocked(user: Any, settings: Any, tmp_path: Path) -> Any:
+    """A user whose pages can decrypt, which the upload pages now have to."""
+
+    import base64
+
+    from apps.core.key_management import provision_user_data_key
+
+    master_key = os.urandom(32)
+    path = tmp_path / "master.key"
+    path.write_text(base64.urlsafe_b64encode(master_key).decode(), encoding="ascii")
+    path.chmod(0o600)
+    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
+    provision_user_data_key(user=user, actor=user, master_key=master_key)
+    return user
+
+
 @pytest.fixture(autouse=True)
 def clean_upload_tmp() -> Any:
     yield
@@ -59,7 +76,9 @@ def test_upload_creates_document_and_queued_job(user: Any) -> None:
 
 
 @pytest.mark.django_db
-def test_upload_request_id_is_propagated_to_the_queued_job(user: Any, client: Any) -> None:
+def test_upload_request_id_is_propagated_to_the_queued_job(
+    unlocked: Any, user: Any, client: Any
+) -> None:
     client.force_login(user)
 
     response = client.post(
@@ -95,7 +114,9 @@ def test_upload_routes_are_authenticated_and_owner_scoped(user: Any, client: Any
 
 
 @pytest.mark.django_db
-def test_upload_detail_shows_processing_attempt_and_next_retry(user: Any, client: Any) -> None:
+def test_upload_detail_shows_processing_attempt_and_next_retry(
+    unlocked: Any, user: Any, client: Any
+) -> None:
     client.force_login(user)
     document = SourceDocument.objects.create(
         user=user,
@@ -117,7 +138,9 @@ def test_upload_detail_shows_processing_attempt_and_next_retry(user: Any, client
 
 
 @pytest.mark.django_db
-def test_upload_detail_renders_catalogued_processing_failure(user: Any, client: Any) -> None:
+def test_upload_detail_renders_catalogued_processing_failure(
+    unlocked: Any, user: Any, client: Any
+) -> None:
     client.force_login(user)
     document = SourceDocument.objects.create(
         user=user,
@@ -251,3 +274,78 @@ def test_private_worker_decode_uses_validated_dimensions_before_opencv(user: Any
     decoded = decode_stored_image(Path(document.temporary_path))
 
     assert decoded.shape[:2] == (2, 3)
+
+
+def test_the_filename_is_sealed_and_shown_only_when_opened(
+    unlocked: Any, client: Any, settings: Any
+) -> None:
+    settings.FIELD_ENCRYPTION_REQUIRED = True
+    client.force_login(unlocked)
+
+    client.post(
+        reverse("upload-new"),
+        {
+            "screenshot": screenshot(name="salary-august.png"),
+            "retention_policy": SourceDocument.RetentionPolicy.IMMEDIATE,
+        },
+    )
+
+    document = SourceDocument.objects.get()
+    assert document.original_filename_encrypted.startswith("v1.")
+    assert "salary" not in str(document)
+    for page in (reverse("upload-list"), reverse("upload-detail", args=[document.pk])):
+        assert "salary-august.png" in client.get(page).content.decode()
+
+
+@pytest.mark.django_db
+def test_an_upload_without_a_key_is_refused_in_production(user: Any, settings: Any) -> None:
+    from apps.core.encrypted_fields import PlaintextWriteError
+
+    settings.FIELD_ENCRYPTION_REQUIRED = True
+
+    with pytest.raises(PlaintextWriteError):
+        create_uploaded_document(user=user, uploaded_file=screenshot())
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("status", [SourceDocument.Status.FAILED, SourceDocument.Status.DELETED])
+def test_a_lost_screenshot_can_be_uploaded_again(user: Any, status: str) -> None:
+    """Both pages tell the person to upload it again, so that has to work."""
+
+    first = create_uploaded_document(user=user, uploaded_file=screenshot())
+    ProcessingJob.objects.update(status=ProcessingJob.Status.FAILED)
+    shutil.rmtree(document_directory(first.pk))
+    SourceDocument.objects.filter(pk=first.pk).update(
+        processing_status=status,
+        error_code="OCR_PARSE_HANDOFF_FAILED",
+        original_deleted_at=timezone.now(),
+    )
+
+    again = create_uploaded_document(user=user, uploaded_file=screenshot())
+
+    assert again.pk == first.pk
+    again.refresh_from_db()
+    assert again.processing_status == SourceDocument.Status.QUEUED
+    assert again.original_deleted_at is None
+    assert again.error_code == ""
+    assert Path(again.temporary_path).is_file()
+    assert ProcessingJob.objects.filter(status=ProcessingJob.Status.QUEUED).count() == 1
+
+
+@pytest.mark.django_db
+def test_a_deleted_screenshot_already_in_the_books_is_still_a_duplicate(user: Any) -> None:
+    from apps.observations.models import ImportedObservation
+    from tests.factories import make_account, make_transaction
+
+    document = create_uploaded_document(user=user, uploaded_file=screenshot())
+    ProcessingJob.objects.all().delete()
+    ImportedObservation.objects.create(
+        user=user,
+        source_document=document,
+        canonical_transaction=make_transaction(user, make_account(user)),
+        review_status=ImportedObservation.ReviewStatus.ACCEPTED,
+    )
+    SourceDocument.objects.update(processing_status=SourceDocument.Status.DELETED)
+
+    with pytest.raises(DuplicateUploadError):
+        create_uploaded_document(user=user, uploaded_file=screenshot())

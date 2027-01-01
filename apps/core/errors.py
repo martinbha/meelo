@@ -118,6 +118,10 @@ ERROR_CATALOGUE: Final[Mapping[str, ErrorDefinition]] = MappingProxyType(
             "Try processing the screenshot again.",
             retryable=True,
         ),
+        "WORKER_LOST": _definition(
+            "Processing stopped unexpectedly each time it was tried.",
+            "Upload a smaller or cropped copy of the screenshot, or contact an operator.",
+        ),
         "OCR_CONFIGURATION_INVALID": _definition(
             "Text recognition is not configured for this screenshot.",
             "Contact an operator to check the recognition configuration.",

@@ -57,6 +57,8 @@ GRANT ALL ON SCHEMA public TO finance_migrate;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO finance_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO finance_app;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO finance_backup;
+-- pg_dump reads every sequence's position, so tables alone are not enough.
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO finance_backup;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM finance_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO finance_readonly;
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM finance_readonly;
@@ -69,6 +71,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE finance_migrate IN SCHEMA public
     GRANT USAGE, SELECT ON SEQUENCES TO finance_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE finance_migrate IN SCHEMA public
     GRANT SELECT ON TABLES TO finance_backup;
+ALTER DEFAULT PRIVILEGES FOR ROLE finance_migrate IN SCHEMA public
+    GRANT SELECT ON SEQUENCES TO finance_backup;
 ALTER DEFAULT PRIVILEGES FOR ROLE finance_migrate IN SCHEMA public
     GRANT SELECT ON TABLES TO finance_readonly;
 SQL

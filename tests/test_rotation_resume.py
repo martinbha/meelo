@@ -339,3 +339,89 @@ def test_the_old_key_is_retired_only_after_a_clean_verification(
     assert remaining.count() == 1
     assert remaining.get().is_active
     assert "none remaining at any earlier one" in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------
+# The operator command, interrupted
+# ----------------------------------------------------------------------
+
+
+def test_rotation_keeps_the_users_version_in_step_with_the_active_key(
+    owner: Any, data_key: bytes
+) -> None:
+    """Writers label envelopes with this number; a stale one mislabels them all."""
+
+    add_rows(owner, data_key, 1)
+
+    call_command("rotate_encryption_keys", email=owner.email)
+
+    owner.refresh_from_db()
+    assert owner.encryption_key_version == 2
+    call_command("rotate_encryption_keys", email=owner.email, verify_only=True)
+
+
+def test_an_interrupted_command_stays_readable_and_finishes_on_rerun(
+    owner: Any, data_key: bytes, master_key: bytes, monkeypatch: Any, capsys: Any
+) -> None:
+    from apps.core.management.commands import rotate_encryption_keys as command
+
+    rows = add_rows(owner, data_key, 4)
+
+    def crash_partway(**options: Any) -> Any:
+        rotate_model(
+            TRANSACTIONS,
+            user=options["user"],
+            old_key=options["old_key"],
+            new_key=options["new_key"],
+            new_version=options["new_version"],
+            search_key=options["search_key"],
+        )
+        # Put half back, as if the walk had not reached them.
+        for row in rows[:2]:
+            CanonicalTransaction.objects.filter(pk=row.pk).update(
+                merchant_encrypted=row.merchant_encrypted, amount_encrypted=row.amount_encrypted
+            )
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(command, "rotate_user", crash_partway)
+        with pytest.raises(KeyboardInterrupt):
+            call_command("rotate_encryption_keys", email=owner.email)
+
+    assert versions(owner) == {1, 2}
+    active = get_user_data_key(user=owner, actor=owner, master_key=master_key)
+    for row in CanonicalTransaction.objects.filter(user=owner):
+        assert row.read_field("merchant_encrypted", key=active) == MERCHANT
+
+    call_command("rotate_encryption_keys", email=owner.email, retire=True)
+
+    assert "resuming the unfinished rotation to v2" in capsys.readouterr().out
+    assert versions(owner) == {2}
+    assert list(UserDataKey.objects.filter(user=owner).values_list("version", "is_active")) == [
+        (2, True)
+    ]
+
+
+def test_a_value_labelled_with_the_wrong_version_is_still_moved(
+    owner: Any, data_key: bytes, search_key: SearchKey
+) -> None:
+    """What rotations wrote before the user's version was kept in step."""
+
+    row = add_rows(owner, data_key, 1)[0]
+    second, third = os.urandom(32), os.urandom(32)
+    row.encrypt_fields({"merchant_encrypted": MERCHANT}, key=second, key_version=1)
+    row.save(update_fields=["merchant_encrypted"])
+
+    report = rotate_model(
+        TRANSACTIONS,
+        user=owner,
+        old_key=second,
+        new_key=third,
+        new_version=3,
+        search_key=search_key,
+        keys_by_version={1: data_key, 2: second, 3: third},
+    )
+
+    assert report.succeeded
+    row.refresh_from_db()
+    assert row.read_field("merchant_encrypted", key=third) == MERCHANT

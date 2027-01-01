@@ -8,6 +8,7 @@ a generic failure.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from django import forms
 
@@ -121,9 +122,12 @@ class MergeForm(forms.Form):
 
     duplicate_ids = forms.CharField(required=True)
 
-    def clean_duplicate_ids(self) -> list[str]:
+    def clean_duplicate_ids(self) -> list[UUID]:
         raw = self.cleaned_data["duplicate_ids"]
         values = [item.strip() for item in raw.split(",") if item.strip()]
         if not values:
             raise forms.ValidationError("Select at least one duplicate to merge.")
-        return values
+        try:
+            return [UUID(value) for value in values]
+        except ValueError as exc:
+            raise forms.ValidationError("Select duplicates from this page.") from exc

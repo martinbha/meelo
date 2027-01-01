@@ -32,4 +32,10 @@ if ! flock -n 9; then
 fi
 
 cd "$project_dir"
+if [ "$command_name" = process_document_jobs ]; then
+    # OCR needs the worker's memory limit. Inside `web` it could take the site
+    # down with it.
+    exec docker compose --profile processing run --rm --no-TTY worker \
+        python manage.py "$command_name" "$@"
+fi
 exec docker compose exec --no-TTY web python manage.py "$command_name" "$@"

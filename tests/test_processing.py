@@ -510,3 +510,52 @@ def test_worker_requeues_failed_document_before_automatic_retry(user: Any) -> No
     assert document.processing_status == SourceDocument.Status.FAILED
     assert document.processing_attempt_count == 1
     assert job.status == ProcessingJob.Status.QUEUED
+
+
+@pytest.mark.django_db
+def test_worker_startup_leaves_an_upload_that_has_not_committed_yet(
+    settings: Any, tmp_path: Any
+) -> None:
+    """The file is on disk before its row is visible, so youth is not orphanhood."""
+
+    settings.DOCUMENT_TMP_ROOT = tmp_path
+    fresh, abandoned = tmp_path / str(uuid4()), tmp_path / str(uuid4())
+    for directory in (fresh, abandoned):
+        directory.mkdir()
+        (directory / "original.png").write_bytes(b"image")
+    long_ago = timezone.now().timestamp() - 3600
+    os.utime(abandoned, (long_ago, long_ago))
+
+    call_command("process_document_jobs", once=True)
+
+    assert fresh.exists()
+    assert not abandoned.exists()
+
+
+@pytest.mark.django_db
+def test_a_job_that_always_loses_its_worker_stops_being_retried(user: Any) -> None:
+    """Otherwise one screenshot that exhausts memory restarts the worker for ever."""
+
+    document = SourceDocument.objects.create(
+        user=user,
+        file_sha256="c" * 64,
+        original_filename_encrypted="poison.png",
+        mime_type="image/png",
+        file_size=4,
+        processing_status=SourceDocument.Status.QUEUED,
+    )
+    job = ProcessingJob.objects.create(
+        user=user, document_id=document.pk, task_name="process_document"
+    )
+    for _ in range(job.max_attempts):
+        claimed = ProcessingJob.claim_next()
+        assert claimed is not None
+        ProcessingJob.objects.update(locked_at=timezone.now() - timedelta(hours=1))
+        ProcessingJob.recover_stale(cutoff=timezone.now() - timedelta(minutes=15))
+
+    assert ProcessingJob.claim_next() is None
+    job.refresh_from_db()
+    document.refresh_from_db()
+    assert (job.status, job.last_error_code) == (ProcessingJob.Status.FAILED, "WORKER_LOST")
+    assert document.processing_status == SourceDocument.Status.FAILED
+    assert document.error_code == "WORKER_LOST"

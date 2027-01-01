@@ -9,3 +9,5 @@ coverage.xml
 docs
 .env
 *.py[cod]
+backups
+secrets

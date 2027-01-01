@@ -129,3 +129,59 @@ def test_password_reset_changes_password_and_revokes_existing_session(user: Any)
     assert user.check_password("reset correct horse battery staple")
     assert existing_client.get(reverse("transaction-list")).status_code == 302
     assert user.audit_events.filter(event_type=AuditEvent.EventType.PASSWORD_CHANGED).exists()
+
+
+@pytest.mark.django_db
+def test_login_accepts_the_address_in_any_capitalisation(user: Any, client: Client) -> None:
+    response = client.post(
+        reverse("login"),
+        {"username": "Owner@Example.com", "password": "correct horse battery staple"},
+    )
+
+    assert response.status_code == 302
+
+
+@pytest.mark.django_db
+def test_a_strangers_failures_do_not_lock_out_the_owner(user: Any, settings: Any) -> None:
+    """Both arrive from the proxy's address; only the forwarded one differs."""
+
+    settings.TRUSTED_PROXY_COUNT = 1
+    proxy = Client(REMOTE_ADDR="172.18.0.5")
+    for attempt in range(6):
+        last = proxy.post(
+            reverse("login"),
+            {"username": f"nobody{attempt}@example.com", "password": "guess"},
+            # The first entry is whatever the stranger chose to send.
+            headers={"x-forwarded-for": f"10.0.0.{attempt}, 203.0.113.9"},
+        )
+    assert last.status_code == 429
+
+    response = proxy.post(
+        reverse("login"),
+        {"username": user.email, "password": "correct horse battery staple"},
+        headers={"x-forwarded-for": "198.51.100.7"},
+    )
+
+    assert response.status_code == 302
+
+
+@pytest.mark.parametrize(
+    ("trusted", "forwarded", "expected"),
+    [
+        (0, "203.0.113.9", "172.18.0.5"),
+        (1, "203.0.113.9", "203.0.113.9"),
+        (1, "1.1.1.1, 203.0.113.9", "203.0.113.9"),
+        (1, "", "172.18.0.5"),
+        (1, "not an address", "172.18.0.5"),
+        (2, "203.0.113.9", "172.18.0.5"),
+    ],
+)
+def test_only_trusted_forwarded_addresses_are_believed(
+    rf: Any, settings: Any, trusted: int, forwarded: str, expected: str
+) -> None:
+    from apps.core.client_ip import client_ip
+
+    settings.TRUSTED_PROXY_COUNT = trusted
+    request = rf.get("/", REMOTE_ADDR="172.18.0.5", HTTP_X_FORWARDED_FOR=forwarded)
+
+    assert client_ip(request) == expected

@@ -131,7 +131,7 @@ class SourceDocument(EncryptedFieldsMixin, models.Model):
         return bool(self.source_type_override or self.institution_override)
 
     def __str__(self) -> str:
-        return f"{self.original_filename_encrypted} ({self.processing_status})"
+        return f"{self.pk} ({self.processing_status})"
 
 
 class ProcessingJob(models.Model):
@@ -346,8 +346,41 @@ class ProcessingJob(models.Model):
         return False
 
     @classmethod
+    def _abandon(cls, job: ProcessingJob, *, now: datetime) -> None:
+        """Fail a job whose worker disappeared on its last permitted attempt."""
+
+        code = "WORKER_LOST"
+        cls.objects.filter(pk=job.pk).update(
+            status=cls.Status.FAILED,
+            locked_at=None,
+            completed_at=now,
+            last_error_code=code,
+            last_error_message=public_error_message(code),
+            updated_at=now,
+        )
+        SourceDocument.objects.filter(
+            pk=job.document_id,
+            processing_status__in=[
+                SourceDocument.Status.VALIDATING,
+                SourceDocument.Status.PREPROCESSING,
+                SourceDocument.Status.OCR_RUNNING,
+                SourceDocument.Status.PARSING,
+            ],
+        ).update(
+            processing_status=SourceDocument.Status.FAILED,
+            error_code=code,
+            error_message_encrypted=public_error_message(code),
+            processing_completed_at=now,
+            next_processing_attempt_at=None,
+        )
+
+    @classmethod
     def recover_stale(cls, *, cutoff: datetime) -> int:
-        """Return abandoned running jobs to the queue."""
+        """Return abandoned running jobs to the queue, while they have attempts left.
+
+        A job that is abandoned every time is one that takes the worker down with
+        it. Requeueing that for ever would stop every document behind it.
+        """
 
         now = timezone.now()
         with transaction.atomic():
@@ -356,6 +389,12 @@ class ProcessingJob(models.Model):
                     status=cls.Status.RUNNING, locked_at__lt=cutoff
                 )
             )
+            if not stale:
+                return 0
+            exhausted = [job for job in stale if job.attempt_count >= job.max_attempts]
+            for job in exhausted:
+                cls._abandon(job, now=now)
+            stale = [job for job in stale if job.attempt_count < job.max_attempts]
             if not stale:
                 return 0
             job_ids = [job.pk for job in stale]

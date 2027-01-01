@@ -163,6 +163,10 @@ AXES_FAILURE_LIMIT = int(os.getenv("AXES_FAILURE_LIMIT", "5"))
 AXES_COOLOFF_TIME = float(os.getenv("AXES_COOLOFF_HOURS", "1"))
 AXES_LOCKOUT_PARAMETERS = ["username", "ip_address"]
 AXES_RESET_ON_SUCCESS = True
+#: How many proxies in front of Django append to X-Forwarded-For. Zero trusts
+#: none, which is right for a development server reached directly.
+TRUSTED_PROXY_COUNT = int(os.getenv("TRUSTED_PROXY_COUNT", "0"))
+AXES_CLIENT_IP_CALLABLE = "apps.core.client_ip.client_ip"
 
 LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"

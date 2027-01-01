@@ -8,8 +8,9 @@ from django.utils import timezone
 
 def reject_duplicate_active_jobs(apps, schema_editor):  # type: ignore[no-untyped-def]
     ProcessingJob = apps.get_model("processing", "ProcessingJob")
+    jobs = ProcessingJob.objects.using(schema_editor.connection.alias)
     duplicates = (
-        ProcessingJob.objects.filter(
+        jobs.filter(
             task_name="process_document",
             status__in=("queued", "running"),
         )
@@ -19,7 +20,7 @@ def reject_duplicate_active_jobs(apps, schema_editor):  # type: ignore[no-untype
     )
     now = timezone.now()
     for duplicate in duplicates.iterator():
-        active = ProcessingJob.objects.filter(
+        active = jobs.filter(
             document_id=duplicate["document_id"],
             task_name="process_document",
             status__in=("queued", "running"),

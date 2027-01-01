@@ -230,7 +230,8 @@ class CategoryRule(EncryptedFieldsMixin, models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ("-priority", "created_at")
+        #: The order the engine tries them in: the newer of two equals wins.
+        ordering = ("-priority", "-created_at")
         indexes = [
             models.Index(
                 fields=("user", "merchant_pattern_blind_index", "is_active"),

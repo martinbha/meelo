@@ -32,7 +32,7 @@ from apps.core.errors import InvalidRequestError
 from apps.observations.models import ImportedObservation
 from apps.transactions.models import CanonicalTransaction
 
-from .engine import CategorySource, classify
+from .engine import SETTLED, CategorySource, classify
 from .models import Category, CategoryRule
 from .services import create_exact_merchant_rule, set_category_manually, store_decision
 
@@ -130,7 +130,7 @@ def preview_rule(
         # applying the rule backwards actually makes.
         draft_transactions=matching.filter(status=CanonicalTransaction.Status.DRAFT)
         .exclude(pk=transaction.pk)
-        .exclude(category_source=CategorySource.MANUAL_OVERRIDE)
+        .exclude(category_source__in=SETTLED)
         .count(),
         confirmed_transactions=matching.filter(
             status=CanonicalTransaction.Status.CONFIRMED
@@ -220,7 +220,7 @@ def _apply_backwards(transaction: CanonicalTransaction, *, user: Any, scope: Rul
     candidates = (
         _matching_transactions(transaction, user=user, scope=scope)
         .filter(status=CanonicalTransaction.Status.DRAFT)
-        .exclude(category_source=CategorySource.MANUAL_OVERRIDE)
+        .exclude(category_source__in=SETTLED)
         .select_for_update()
     )
     return sum(

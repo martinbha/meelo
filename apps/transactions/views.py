@@ -30,6 +30,12 @@ def _data_key(request: HttpRequest) -> bytes:
     return request_data_key(request)
 
 
+def _key_version(request: HttpRequest) -> int:
+    """The version new envelopes are labelled with: the active key's."""
+
+    return int(getattr(request.user, "encryption_key_version", 1))
+
+
 class ManualTransactionCreateView(LoginRequiredMixin, FormView):  # type: ignore[type-arg]
     template_name = "transactions/transaction_form.html"
     form_class = ManualTransactionForm
@@ -44,6 +50,7 @@ class ManualTransactionCreateView(LoginRequiredMixin, FormView):  # type: ignore
         form.save(
             data_key=_data_key(self.request),
             blind_index_key=request_search_key(self.request),
+            key_version=_key_version(self.request),
         )
         messages.success(self.request, "Transaction saved for review.")
         return super().form_valid(form)
@@ -79,6 +86,7 @@ class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore
         form.save(
             data_key=_data_key(self.request),
             blind_index_key=request_search_key(self.request),
+            key_version=_key_version(self.request),
         )
         messages.success(self.request, "Transaction updated.")
         return super().form_valid(form)
@@ -157,6 +165,7 @@ class TransactionDeleteView(LoginRequiredMixin, View):
                 reason=request.POST.get("reason", ""),
                 confirmed=request.POST.get("confirm") == "yes",
                 data_key=_data_key(request),
+                key_version=_key_version(request),
             )
         except ApplicationError as error:
             messages.error(request, error.public_message)

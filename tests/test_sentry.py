@@ -35,13 +35,17 @@ def test_sentry_is_disabled_without_a_dsn(settings: Any) -> None:
 
 def test_sentry_configuration_is_strict_when_enabled(settings: Any, monkeypatch: Any) -> None:
     import sentry_sdk
+    from sentry_sdk.client import _get_options
 
     settings.SENTRY_DSN = "https://public@example.test/1"
     captured: dict[str, Any] = {}
     monkeypatch.setattr(sentry_sdk, "init", lambda **options: captured.update(options))
 
     assert configure_sentry() is True
-    assert captured["request_bodies"] == "never"
+    # The installed SDK decides which options exist; a mock accepts anything, and
+    # an unknown one stops the whole application from starting.
+    _get_options(**captured)
+    assert captured["max_request_body_size"] == "never"
     assert captured["send_default_pii"] is False
-    assert captured["with_locals"] is False
+    assert captured["include_local_variables"] is False
     assert captured["before_send"] is scrub_event

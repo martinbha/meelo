@@ -10,6 +10,7 @@ from django.urls import reverse_lazy
 from django.views.generic import FormView, View
 
 from apps.core.errors import ApplicationError, definition_for
+from apps.core.key_scope import request_data_key
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
 
 from .forms import ScreenshotUploadForm
@@ -18,12 +19,22 @@ from .retention import delete_document
 from .upload_services import create_uploaded_document
 
 
+def _filename(request: HttpRequest, document: SourceDocument) -> str:
+    """The name the person gave this file, opened only for them."""
+
+    return str(document.read_field("original_filename_encrypted", key=request_data_key(request)))
+
+
 class UploadListView(LoginRequiredMixin, View):
     def get(self, request: HttpRequest) -> HttpResponse:
+        rows = [
+            {"document": document, "filename": _filename(request, document)}
+            for document in owned_queryset(SourceDocument, request.user)
+        ]
         return render(
             request,
             "processing/upload_list.html",
-            {"documents": owned_queryset(SourceDocument, request.user)},
+            {"rows": rows},
         )
 
 
@@ -46,6 +57,7 @@ class UploadCreateView(LoginRequiredMixin, FormView):  # type: ignore[type-arg]
                     uploaded_file=file,
                     retention_policy=form.cleaned_data["retention_policy"],
                     statement_month=form.cleaned_data["statement_month"],
+                    data_key=request_data_key(self.request),
                 )
                 queued += 1
             except ApplicationError as exc:
@@ -63,7 +75,11 @@ class UploadDetailView(LoginRequiredMixin, View):
         return render(
             request,
             "processing/upload_detail.html",
-            {"document": document, "error_definition": definition_for(document.error_code)},
+            {
+                "document": document,
+                "filename": _filename(request, document),
+                "error_definition": definition_for(document.error_code),
+            },
         )
 
 

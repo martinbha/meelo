@@ -2,6 +2,7 @@ import os
 import signal
 import socket
 import uuid
+from datetime import timedelta
 from threading import Event
 
 from django.core.management.base import BaseCommand
@@ -11,6 +12,10 @@ from apps.core.context import task_id_context
 from apps.core.models import WorkerHeartbeat
 from apps.processing.cleanup import cleanup_stale_directories
 from apps.processing.services import process_one_job
+
+#: An upload writes its file before its row commits, so a directory no row claims
+#: may simply be younger than the row. Anything this old is not in flight.
+ORPHAN_GRACE = timedelta(minutes=15)
 
 
 class Command(BaseCommand):
@@ -34,7 +39,7 @@ class Command(BaseCommand):
         worker_id = f"{socket.gethostname()}:{os.getpid()}"
         shutdown = Event()
 
-        removed, failed = cleanup_stale_directories(cutoff=timezone.now())
+        removed, failed = cleanup_stale_directories(cutoff=timezone.now() - ORPHAN_GRACE)
         if removed or failed:
             self.stdout.write(
                 f"Startup cleanup removed {removed} orphaned director"

@@ -10,6 +10,11 @@ class EmailAuthenticationForm(AuthenticationForm):
         widget=forms.EmailInput(attrs={"autocomplete": "email", "autofocus": True}),
     )
 
+    def clean_username(self) -> str:
+        """Addresses are stored in lower case, so they are looked up that way."""
+
+        return str(self.cleaned_data["username"]).lower()
+
 
 class TOTPConfirmationForm(forms.Form):
     token = forms.CharField(

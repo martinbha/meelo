@@ -134,7 +134,7 @@ def reindex_user(
                                 f"{spec.label}:{record.pk}:{column.source_column}: {error}"
                             )
                             continue
-                        rebuilt = column.indexer(plaintext, user_id=record.user_id, key=search_key)
+                        rebuilt = column.build(record, plaintext, key=search_key)
                         if rebuilt != stored:
                             updates[column.index_column] = rebuilt
                     if updates and not dry_run:
@@ -245,7 +245,16 @@ class Command(BaseCommand):
 
         # The new key goes active first. Tokens written from this moment are
         # already correct, and the rebuild only has to catch up with history.
-        record = provision_next_search_key(user=user, actor=user, master_key=master_key)
+        # Unless an earlier run stopped partway: then finish that one first.
+        active = UserSearchKey.objects.get(user=user, is_active=True)
+        unfinished = UserSearchKey.objects.filter(
+            user=user, version__lt=current
+        ).exists() and stale_token_count(user=user, key_version=current)
+        record = (
+            active
+            if unfinished
+            else provision_next_search_key(user=user, actor=user, master_key=master_key)
+        )
         keys = get_user_search_keys(user=user, master_key=master_key)
         report = reindex_user(
             user=user,

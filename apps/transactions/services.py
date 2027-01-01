@@ -6,6 +6,7 @@ from typing import Any
 
 from django.db import transaction as db_transaction
 
+from apps.categorization.engine import CategorySource
 from apps.categorization.models import Category
 from apps.categorization.normalization import merchant_blind_index
 from apps.core.audit import record_audit_event
@@ -119,6 +120,11 @@ def create_manual_transaction(
         financial_account=financial_account,
         payment_instrument=payment_instrument,
         category=category,
+        # Picking a category by hand is a decision, and has to be recorded as
+        # one or the next rule to run will overwrite it.
+        category_source=(
+            CategorySource.MANUAL_OVERRIDE if category is not None else CategorySource.UNCATEGORIZED
+        ),
         status=CanonicalTransaction.Status.DRAFT,
     )
     store_money(
@@ -196,6 +202,8 @@ def update_manual_transaction(
     transaction.transaction_type = transaction_type
     transaction.financial_account = financial_account
     transaction.payment_instrument = payment_instrument
+    if transaction.category_id != (category.pk if category is not None else None):
+        transaction.category_source = CategorySource.MANUAL_OVERRIDE
     transaction.category = category
     store_money(
         transaction,

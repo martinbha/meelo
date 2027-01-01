@@ -127,10 +127,7 @@ class Command(BaseCommand):
             self.stderr.write(f"  not yet rotated {problem}")
         # Plaintext values report version 0 and are intentionally handled by
         # the next rotation; they are not unreadable verification failures.
-        encrypted_values_pending = any(
-            "version 0" not in problem for problem in report.stale_versions
-        )
-        return not report.unreadable and not encrypted_values_pending
+        return report.is_safe_to_retire
 
     def _dry_run(self, user: Any, *, master_key: bytes, batch_size: int) -> None:
         """Report the size of the job without creating a key or writing a row.
@@ -162,16 +159,58 @@ class Command(BaseCommand):
             f"version {current.version}. Nothing was written."
         )
 
+    def _keys_by_version(self, user: Any, *, master_key: bytes) -> dict[int, bytes]:
+        """Every key version this user still has, unwrapped."""
+
+        return {
+            version: get_user_data_key(
+                user=user, actor=user, master_key=master_key, version=version
+            )
+            for version in UserDataKey.objects.filter(user=user).values_list("version", flat=True)
+        }
+
     def _rotate(self, user: Any, *, master_key: bytes, batch_size: int, retire: bool) -> None:
         current = self._active(user)
         if current is None:
             self.stdout.write(f"{user.email}: no active key, skipping.")
             return
 
-        old_key = get_user_data_key(user=user, actor=user, master_key=master_key)
-        new_version = current.version + 1
-        new_key = os.urandom(KEY_SIZE)
+        superseded = UserDataKey.objects.filter(user=user, version__lt=current.version)
+        if superseded.exists():
+            active_key = get_user_data_key(user=user, actor=user, master_key=master_key)
+            state = verify_user(
+                user=user,
+                key=active_key,
+                expected_version=current.version,
+                batch_size=batch_size,
+            )
+            if state.values_on_other_keys:
+                # An earlier run stopped partway. Starting another version now
+                # would strand these values one key further back each time.
+                self.stdout.write(
+                    f"{user.email}: resuming the unfinished rotation to v{current.version}."
+                )
+                self._move(
+                    user,
+                    source_version=superseded.order_by("-version").values_list(
+                        "version", flat=True
+                    )[0],
+                    target_version=current.version,
+                    master_key=master_key,
+                    batch_size=batch_size,
+                    retire=retire,
+                )
+                return
+            if retire:
+                if not state.is_safe_to_retire:
+                    for problem in state.unreadable:
+                        self.stderr.write(f"  unreadable {problem}")
+                    self.stderr.write(f"{user.email}: the old key is kept.")
+                    return
+                self._retire(user, version=current.version, values=state.values_checked)
+                return
 
+        new_version = current.version + 1
         # The new key goes active before a single value moves. Writes arriving
         # during the rotation then land under the key rotation is moving toward,
         # rather than under the one it is moving away from.
@@ -180,7 +219,10 @@ class Command(BaseCommand):
                 user=user,
                 version=new_version,
                 wrapped_key=wrap_data_key(
-                    new_key, master_key=master_key, user_id=user.pk, version=new_version
+                    os.urandom(KEY_SIZE),
+                    master_key=master_key,
+                    user_id=user.pk,
+                    version=new_version,
                 ),
                 is_active=False,
             )
@@ -188,22 +230,49 @@ class Command(BaseCommand):
                 is_active=False, retired_at=timezone.now()
             )
             UserDataKey.objects.filter(user=user, version=new_version).update(is_active=True)
+            # Every writer labels its envelopes with this number, and every
+            # reader uses it to decide whether an envelope is from another key.
+            user.encryption_key_version = new_version
+            user.save(update_fields=["encryption_key_version"])
             record_audit_event(
                 user=user,
                 event_type="encryption_key_rotated",
                 metadata={"from_version": current.version, "to_version": new_version},
             )
 
+        self._move(
+            user,
+            source_version=current.version,
+            target_version=new_version,
+            master_key=master_key,
+            batch_size=batch_size,
+            retire=retire,
+        )
+
+    def _move(
+        self,
+        user: Any,
+        *,
+        source_version: int,
+        target_version: int,
+        master_key: bytes,
+        batch_size: int,
+        retire: bool,
+    ) -> None:
+        """Re-seal everything under the active key, verify, and maybe retire."""
+
+        keys = self._keys_by_version(user, master_key=master_key)
         report = rotate_user(
             user=user,
-            old_key=old_key,
-            new_key=new_key,
-            new_version=new_version,
+            old_key=keys[source_version],
+            new_key=keys[target_version],
+            new_version=target_version,
             search_key=get_user_search_key(user=user, actor=user, master_key=master_key),
             batch_size=batch_size,
+            keys_by_version=keys,
         )
         self.stdout.write(
-            f"{user.email}: v{current.version} -> v{new_version}, "
+            f"{user.email}: v{source_version} -> v{target_version}, "
             f"{report.fields_rewritten} value(s) across {report.rows_rewritten} row(s), "
             f"{report.indexes_rebuilt} index(es) rebuilt."
         )
@@ -211,7 +280,10 @@ class Command(BaseCommand):
             self.stderr.write(f"  failed {failure}")
 
         verification = verify_user(
-            user=user, key=new_key, expected_version=new_version, batch_size=batch_size
+            user=user,
+            key=keys[target_version],
+            expected_version=target_version,
+            batch_size=batch_size,
         )
         if not verification.is_clean:
             for problem in [*verification.unreadable, *verification.stale_versions]:
@@ -223,15 +295,18 @@ class Command(BaseCommand):
             return
 
         if retire:
-            # Only now. Everything has been read back under the new key, so no
-            # row still depends on the one being removed.
-            removed = UserDataKey.objects.filter(user=user, version__lt=new_version).delete()
-            self.stdout.write(
-                f"{user.email}: verification found {verification.values_checked} value(s) "
-                f"at version {new_version} and none remaining at any earlier one; "
-                f"retired {removed[0]} superseded key(s)."
-            )
+            self._retire(user, version=target_version, values=verification.values_checked)
         else:
             self.stdout.write(
-                f"{user.email}: verified. Re-run with --retire to remove version {current.version}."
+                f"{user.email}: verified. Re-run with --retire to remove version {source_version}."
             )
+
+    def _retire(self, user: Any, *, version: int, values: int) -> None:
+        """Delete older keys. Only called once nothing has been found to need them."""
+
+        removed = UserDataKey.objects.filter(user=user, version__lt=version).delete()
+        self.stdout.write(
+            f"{user.email}: verification found {values} value(s) "
+            f"at version {version} and none remaining at any earlier one; "
+            f"retired {removed[0]} superseded key(s)."
+        )

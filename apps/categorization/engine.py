@@ -39,6 +39,10 @@ class CategorySource(StrEnum):
 
     #: The user said so on this transaction. Nothing overrides it.
     MANUAL_OVERRIDE = "manual_override"
+    #: A refund carries the category of the purchase it reverses. Filing it
+    #: anywhere else would leave the purchase's category overstated. Not a tier
+    #: in :data:`PRECEDENCE`: nothing guesses it, the refund match decides it.
+    REFUND_PURCHASE = "refund_purchase"
     #: An exact merchant rule the user wrote.
     USER_RULE = "user_rule"
     #: A rule covering everything on one card.
@@ -71,6 +75,9 @@ PRECEDENCE: tuple[CategorySource, ...] = (
 #: Sources that represent a decision the user made rather than one the system
 #: guessed. Re-classification leaves these alone.
 USER_DECIDED: frozenset[str] = frozenset({CategorySource.MANUAL_OVERRIDE})
+
+#: Everything re-classification leaves alone.
+SETTLED: frozenset[str] = USER_DECIDED | {CategorySource.REFUND_PURCHASE}
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +117,8 @@ def _by_specificity(transaction: CanonicalTransaction, queryset: Any) -> Any:
     """Order rules so the narrowest scope wins a tie on priority.
 
     A rule written for one card is a more deliberate statement than one written
-    for everything, so it goes first when both match.
+    for everything, so it goes first when both match. Between two rules that say
+    equally much, the newer one is the user's current answer.
     """
 
     return queryset.annotate(
@@ -120,7 +128,7 @@ def _by_specificity(transaction: CanonicalTransaction, queryset: Any) -> Any:
             default=Value(2),
             output_field=IntegerField(),
         )
-    ).order_by("-priority", "scope_rank", "created_at")
+    ).order_by("-priority", "scope_rank", "-created_at")
 
 
 def _user_rule(transaction: CanonicalTransaction, user: Any) -> CategoryDecision | None:
@@ -150,7 +158,7 @@ def _card_rule(transaction: CanonicalTransaction, user: Any) -> CategoryDecision
             rule_type=CategoryRule.RuleType.PAYMENT_INSTRUMENT,
             payment_instrument_id=transaction.payment_instrument_id,
         )
-        .order_by("-priority", "created_at")
+        .order_by("-priority", "-created_at")
         .first()
     )
     if rule is None:
@@ -236,13 +244,13 @@ def classify(transaction: CanonicalTransaction, *, user: Any) -> CategoryDecisio
     preview the answer before applying it.
     """
 
-    if transaction.category_source in USER_DECIDED:
+    if transaction.category_source in SETTLED:
         # The user has already answered. Re-running classification over their
         # answer would undo their work on a schedule — and that holds when the
         # answer was "none of these": clearing a category is a decision too, and
         # re-filing the row afterwards would be the same mistake.
         return CategoryDecision(
-            transaction.category, CategorySource.MANUAL_OVERRIDE, transaction.pk
+            transaction.category, CategorySource(transaction.category_source), transaction.pk
         )
 
     for resolver in (

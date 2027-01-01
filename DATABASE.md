@@ -8,7 +8,7 @@ the one that can drop a table.
 | `finance_owner` | The init script, once | Everything. Never used again after first start |
 | `finance_migrate` | `manage.py migrate`, during a deploy | Own and change the schema |
 | `finance_app` | The web and worker processes | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on rows |
-| `finance_backup` | `pg_dump` | `SELECT`, and nothing else |
+| `finance_backup` | The `backup` service and `pg_dump` | `SELECT` on tables and sequences, and nothing else |
 | `finance_readonly` | Reporting and verification jobs | `SELECT`, and nothing else |
 
 The split is about blast radius. `finance_app` runs continuously and is reachable
@@ -22,14 +22,26 @@ idempotent, so a restart over an existing volume does nothing. `ALTER DEFAULT
 PRIVILEGES` covers whatever the *next* migration creates, so a new table is
 neither unreadable by the application nor readable by everyone.
 
+The script does not run again over an existing volume. A database created before
+the backup role could read sequences needs this once, as `finance_owner`:
+
+```sql
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO finance_backup;
+ALTER DEFAULT PRIVILEGES FOR ROLE finance_migrate IN SCHEMA public
+    GRANT SELECT ON SEQUENCES TO finance_backup;
+```
+
 ## Two aliases, one database
 
 `DATABASES["default"]` connects as `finance_app`. `DATABASES["migration"]`
 connects as `finance_migrate` and is used only for schema changes:
 
 ```bash
-uv run python manage.py migrate --database=migration
+docker compose run --rm migrate
 ```
+
+That service is the only one given the migration password. Outside Compose the
+equivalent is `uv run python manage.py migrate --database=migration`.
 
 `CONN_MAX_AGE` is 0 on that alias: a deploy is short, and the privileged role
 should not stay connected for the life of the container. In tests the alias

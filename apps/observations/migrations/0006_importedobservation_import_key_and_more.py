@@ -8,7 +8,10 @@ from django.db import migrations, models
 
 def populate_import_keys(apps, schema_editor):
     ImportedObservation = apps.get_model("observations", "ImportedObservation")
-    for observation in ImportedObservation.objects.all().iterator():
+    # The migration's own connection: on any other one, this waits forever for the
+    # lock the AddField above still holds.
+    database = schema_editor.connection.alias
+    for observation in ImportedObservation.objects.using(database).all().iterator():
         identity = "\x1f".join(
             str(value or "")
             for value in (
@@ -26,7 +29,7 @@ def populate_import_keys(apps, schema_editor):
 
 def clear_import_keys(apps, schema_editor):
     ImportedObservation = apps.get_model("observations", "ImportedObservation")
-    ImportedObservation.objects.update(import_key="")
+    ImportedObservation.objects.using(schema_editor.connection.alias).update(import_key="")
 
 
 class Migration(migrations.Migration):
