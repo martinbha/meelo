@@ -35,7 +35,12 @@ from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
 from apps.ledger.models import LedgerEntry
 from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
-from apps.transactions.idempotency import OBSERVATION_SOURCE, save_once, source_key
+from apps.transactions.idempotency import (
+    OBSERVATION_SOURCE,
+    save_once,
+    source_key,
+    source_key_for_revision,
+)
 from apps.transactions.models import CanonicalTransaction
 from apps.transactions.money import store_money
 
@@ -209,6 +214,9 @@ def correct_observation(
     observation = _lock(observation_id, user)
     if observation.review_status in ImportedObservation.RESOLVED_STATUSES:
         raise ConflictError("Rejected or merged observations cannot be corrected.")
+    if observation.canonical_transaction_id is not None:
+        # The transaction would keep the old values while this row claimed new ones.
+        raise ConflictError("An accepted observation cannot be corrected; edit the transaction.")
 
     unknown = set(corrections) - CORRECTABLE_FIELDS
     if unknown:
@@ -414,6 +422,23 @@ def _link_accepted(
     )
 
 
+def _acceptance_key(observation: ImportedObservation) -> str:
+    """The idempotency key for this acceptance cycle.
+
+    Deleting a transaction voids it and returns its row to review. Accepting the
+    row again is a new event, so it must not converge on the voided one — but a
+    retry within the same cycle still has to. Counting the voided events gives
+    each cycle its own key without storing a counter.
+    """
+
+    voided = CanonicalTransaction.objects.filter(
+        user_id=observation.user_id,
+        source_idempotency_key__startswith=source_key(OBSERVATION_SOURCE, observation.pk),
+        status=CanonicalTransaction.Status.VOIDED,
+    ).count()
+    return source_key_for_revision(OBSERVATION_SOURCE, observation.pk, voided)
+
+
 def _requires_confirmation(observation: ImportedObservation) -> bool:
     """Whether accepting this row should demand a second, explicit confirmation."""
 
@@ -515,7 +540,7 @@ def accept_observation(
         # the search key that acceptance has no reason to hold.
         merchant_blind_index=observation.merchant_blind_index,
         status=CanonicalTransaction.Status.DRAFT,
-        source_idempotency_key=source_key(OBSERVATION_SOURCE, observation.pk),
+        source_idempotency_key=_acceptance_key(observation),
     )
     if "category_guess" in (observation.corrected_fields or []):
         canonical.category_source = CategorySource.MANUAL_OVERRIDE
@@ -610,9 +635,13 @@ def merge_observations(
         # Merging into an already-merged row would build a chain nobody can
         # follow back to the surviving transaction.
         raise ConflictError("The winning observation was itself merged into another row.")
+    if winner.review_status == ImportedObservation.ReviewStatus.REJECTED:
+        # Its duplicates would leave the queue behind a row nobody will report.
+        raise ConflictError("A rejected observation cannot be the one that is kept.")
     merged: list[ImportedObservation] = []
     for duplicate_id in duplicate_ids:
-        if duplicate_id == winner_id:
+        # By text: one side usually arrives from a form as a string.
+        if str(duplicate_id) == str(winner.pk):
             raise ObservationActionError("An observation cannot be merged into itself.")
         duplicate = _lock(duplicate_id, user)
         if duplicate.canonical_transaction_id is not None:

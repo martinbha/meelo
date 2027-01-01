@@ -24,6 +24,7 @@ from django.db import transaction as db_transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
+from apps.categorization.engine import CategorySource
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError
 from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
@@ -255,6 +256,7 @@ def confirm_refund_match(
     if posted_at is not None and posted_at < refund.occurred_at:
         posted_at = None
 
+    category = _purchase_category(purchase)
     canonical = CanonicalTransaction(
         user_id=user.pk,
         created_by=user,
@@ -267,7 +269,12 @@ def confirm_refund_match(
         transaction_type=CanonicalTransaction.TransactionType.REFUND,
         financial_account=account,
         payment_instrument=instrument,
-        category=_purchase_category(purchase),
+        category=category,
+        category_source=(
+            CategorySource.REFUND_PURCHASE if category is not None else CategorySource.UNCATEGORIZED
+        ),
+        # Carried across so merchant reports and repeat detection can see it.
+        merchant_blind_index=refund.merchant_blind_index,
         status=CanonicalTransaction.Status.DRAFT,
         source_idempotency_key=source_key_for_revision(
             REFUND_SOURCE, match.pk, match.resolution_revision

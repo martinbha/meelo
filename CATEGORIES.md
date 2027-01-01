@@ -22,6 +22,13 @@ in a fixed order and the first hit wins (specification 18):
 **Uncategorized is a result, not a failure.** A wrong category that looks
 confident is worse than an empty one, because only the empty one gets fixed.
 
+When two rules are equally specific and share a priority, the newer one applies:
+it is the user's current answer.
+
+A confirmed refund is filed under its purchase's category and recorded as
+`refund_purchase`. That is settled by the match rather than guessed, so no rule
+replaces it.
+
 ## Every decision names its source
 
 `CategoryDecision` carries the category, the source, and the identifier of
@@ -32,7 +39,8 @@ what stops re-classification from overwriting a correction.
 
 ## Manual corrections are never overwritten
 
-`set_category_manually` writes `manual_override`. `classify` sees that and
+`set_category_manually` writes `manual_override`, and so does choosing a category
+while creating or editing a transaction. `classify` sees that and
 returns the stored category without consulting a single rule. Re-running
 classification across a user's history would otherwise undo their work on a
 schedule.
