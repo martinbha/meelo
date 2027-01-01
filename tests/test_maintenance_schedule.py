@@ -14,6 +14,15 @@ def test_maintenance_runner_uses_a_non_blocking_per_command_lock() -> None:
     assert "exec docker compose exec --no-TTY web python manage.py" in runner
 
 
+def test_maintenance_runner_keeps_ocr_out_of_the_web_container() -> None:
+    runner = (PROJECT_ROOT / "deploy" / "maintenance" / "run_command.sh").read_text()
+    branch = runner.split('if [ "$command_name" = process_document_jobs ]', 1)[1].split(
+        "\nfi\n", 1
+    )[0]
+
+    assert "run --rm --no-TTY worker" in branch
+
+
 def test_maintenance_runner_allows_only_known_commands() -> None:
     runner = (PROJECT_ROOT / "deploy" / "maintenance" / "run_command.sh").read_text()
 
