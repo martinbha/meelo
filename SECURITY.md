@@ -477,7 +477,7 @@ the worker cannot act on.
 
 ## Where they are used
 
-- **Merchant lookup** — the alias and rule matching in `CATEGORIES.md`, built from
+- **Merchant lookup** — the alias and rule matching in `apps/categorization`, built from
   the normalized name so three spellings share one token.
 - **Duplicate grouping** — `deterministic_key` covers an approval code, or the
   instrument, date, amount, currency, and direction. Every one of those is low

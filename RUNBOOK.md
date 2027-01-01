@@ -10,11 +10,7 @@ has depth, it lives elsewhere and is linked rather than repeated:
 | --- | --- |
 | Migrations, container topology, TLS, rotation, metrics | [OPERATIONS.md](OPERATIONS.md) |
 | Encryption envelope, blind indexes, threat model | [SECURITY.md](SECURITY.md) |
-| Schema, ownership, constraints, roles | [DATABASE.md](DATABASE.md) |
-| Parsers and fixtures | [PARSERS.md](PARSERS.md) |
-| Review queue and reconciliation | [REVIEW.md](REVIEW.md) |
-| Reports and exports | [REPORTS.md](REPORTS.md) |
-| Categories and rules | [CATEGORIES.md](CATEGORIES.md) |
+| Database roles, networking, ownership | [DATABASE.md](DATABASE.md) |
 
 ## What you are deploying
 
@@ -215,8 +211,7 @@ supply-chain dependency in the middle of a private pipeline.
 Korean and English are the supported languages. A screenshot in another language
 raises `UnsupportedLanguageError` and is rejected at validation rather than
 producing confident nonsense downstream. Adding a language means adding its data
-to the image and a fixture proving the parser handles it — see
-[PARSERS.md](PARSERS.md).
+to the image and a fixture proving the parser handles it.
 
 ---
 
@@ -424,7 +419,7 @@ with its final error code.
 | --- | --- | --- |
 | `OcrConfigurationError` | Language data missing from the image. | The `worker` image is wrong or stale. Rebuild it. |
 | `OcrError` / `ClassifiedOcrError` | OCR could not read the image. | Usually a low-resolution or cropped screenshot. Re-take it at full width. |
-| `ParserSelectionError` | No parser claims this screenshot. | The institution or screen is not supported yet. See [PARSERS.md](PARSERS.md). |
+| `ParserSelectionError` | No parser claims this screenshot. | The institution or screen is not supported yet. |
 | `AmbiguousAmountError` | Two readings of the amount are equally plausible. | Correct it in the review queue. The system refuses to guess an amount. |
 | `InvalidDateError` / `InvalidDateContextError` | The date could not be resolved. | Korean screenshots often omit the year. Set it in review. |
 | `RetryableJobError` with a classified retryable code | Transient. | Nothing. The worker retries with backoff. |
@@ -437,7 +432,7 @@ with its final error code.
 | --- | --- | --- |
 | `ObservationActionError` | The action does not apply in this state. | Usually the row was already accepted or rejected — reload the queue. |
 | `CurrencyMismatchError` | Two amounts in different currencies. | Currencies never implicitly convert. Correct the observation. |
-| `ReconciliationError` | A proposed match is not valid. | See [REVIEW.md](REVIEW.md). |
+| `ReconciliationError` | A proposed match is not valid. | Check both records on the reconciliation page before matching them again. |
 | `ConflictError` | Concurrent edits to the same row. | Reload and reapply. |
 | `ReprocessError` | The source file is gone. | Retention already deleted it. Re-upload the screenshot. |
 

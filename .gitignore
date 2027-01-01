@@ -1,5 +1,5 @@
-# Local documentation artifacts
-/docs/
+# Local development notes for developers and agents
+/docs/local/
 /.env
 
 # Deployment key material and archives live beside the checkout, never in it

@@ -15,8 +15,6 @@ justification, and the test asserts the record is still true in both
 directions — a documented-as-missing field that later appears fails just as
 loudly as a required field that vanishes. A deviation table nobody verifies
 becomes fiction within a release; this one cannot.
-
-The prose version, with the reasoning behind each deviation, is ``DATAMODEL.md``.
 """
 
 from __future__ import annotations

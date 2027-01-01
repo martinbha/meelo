@@ -44,7 +44,7 @@ def test_recorded_absences_are_still_absent(specification: ModelSpecification) -
         implemented = specification.implemented_name(name)
         assert implemented not in present, (
             f"{specification.label}.{implemented} now exists, but the deviation table still "
-            f"says it does not: {justification!r}. Remove the entry and update DATAMODEL.md."
+            f"says it does not: {justification!r}. Remove the entry."
         )
 
 
@@ -54,7 +54,7 @@ def test_every_additive_field_is_justified(specification: ModelSpecification) ->
     undocumented = _attribute_names(model) - specification.expected_attributes()
     assert not undocumented, (
         f"{specification.label} carries fields the deviation table does not explain: "
-        f"{sorted(undocumented)}. Add them to CORE_MODELS and DATAMODEL.md."
+        f"{sorted(undocumented)}. Add them to CORE_MODELS."
     )
 
 
