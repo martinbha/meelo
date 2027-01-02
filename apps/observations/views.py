@@ -38,6 +38,7 @@ from apps.processing.storage import ALLOWED_UPLOAD_TYPES
 # The view layer is the only place the two apps meet. Reconciliation
 # depends on observations' services, never on this module, so importing it
 # here composes the two without creating a cycle.
+from apps.reconciliation.near_duplicates import near_duplicates_of
 from apps.reconciliation.services import queue_match_ids
 from apps.transactions.models import CanonicalTransaction
 
@@ -187,6 +188,7 @@ class ObservationReviewView(LoginRequiredMixin, View):
                     }
                 ),
                 "has_image": source_available(document),
+                "near_duplicates": near_duplicates_of(document),
             },
         )
 

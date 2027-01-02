@@ -7,6 +7,7 @@
     <h1 id="upload-detail-heading">{{ filename }}</h1>
     <p>Status: <strong>{{ document.processing_status }}</strong></p>
     <p><a href="{% url 'observation-review' document.pk %}">Review extracted rows</a></p>
+    {% include 'processing/_near_duplicates.html' %}
     <p>Processing attempts: {{ document.processing_attempt_count }}</p>
     {% if document.next_processing_attempt_at %}
       <p>Next attempt: {{ document.next_processing_attempt_at }}</p>

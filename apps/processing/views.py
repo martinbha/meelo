@@ -12,6 +12,7 @@ from django.views.generic import FormView, View
 from apps.core.errors import ApplicationError, definition_for
 from apps.core.key_scope import request_data_key
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
+from apps.reconciliation.near_duplicates import near_duplicates_of
 
 from .forms import ScreenshotUploadForm
 from .models import SourceDocument
@@ -87,6 +88,7 @@ class UploadDetailView(LoginRequiredMixin, View):
             {
                 "document": document,
                 "filename": _filename(request, document),
+                "near_duplicates": near_duplicates_of(document),
                 "error_definition": definition_for(document.error_code),
             },
         )

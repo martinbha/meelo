@@ -12,6 +12,7 @@
         ({{ latest_run.created_at|date:"Y-m-d H:i" }})
       {% endif %}
     </p>
+    {% include 'processing/_near_duplicates.html' %}
     {% if has_image %}
     <form method="post" action="{% url 'document-reprocess' pk=document.pk %}" hx-boost="false">
       {% csrf_token %}

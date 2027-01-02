@@ -1,0 +1,10 @@
+{% if near_duplicates %}
+  <div class="message message-warning">
+    <p>This looks like a screen you already uploaded. If it is, reject its rows so nothing is counted twice.</p>
+    <ul>
+      {% for other in near_duplicates %}
+        <li><a href="{% url 'observation-review' other.pk %}">Uploaded {{ other.uploaded_at|date:"Y-m-d H:i" }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}

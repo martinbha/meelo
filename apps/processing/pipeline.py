@@ -4,6 +4,7 @@ from django.utils import timezone
 
 from apps.core.key_scope import require_data_key, worker_data_key_scope
 from apps.ocr.pipeline import OcrPipelineError, execute_document_ocr
+from apps.reconciliation.near_duplicates import link_near_duplicates, remember_image
 
 from .models import ProcessingJob, SourceDocument
 from .retry import is_retryable_error
@@ -55,6 +56,7 @@ def _recognise(job: ProcessingJob, document: SourceDocument, *, data_key: bytes)
             decode_stored_image(path)
         except UploadValidationError as exc:
             raise DocumentPipelineError(str(exc), code=exc.code) from exc
+        remember_image(document, path)
         transition_document(document.pk, user=job.user, status=SourceDocument.Status.OCR_RUNNING)
         try:
             execute_document_ocr(document=document, source_path=path, user=job.user)
@@ -84,6 +86,7 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
                 "The original screenshot is missing.", code="TEMP_FILE_MISSING"
             ) from exc
         transition_document(document.pk, user=job.user, status=SourceDocument.Status.PARSING)
+        link_near_duplicates(document, data_key=data_key)
         transition_document(
             document.pk, user=job.user, status=SourceDocument.Status.READY_FOR_REVIEW
         )
