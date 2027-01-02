@@ -4,7 +4,7 @@
 {% block content %}
   <section aria-labelledby="categories-heading">
     <h1 id="categories-heading">Categories</h1>
-    <p><a href="{% url 'category-new' %}">Add category</a></p>
+    <p><a href="{% url 'category-new' %}">Add category</a> · <a href="{% url 'category-rule-list' %}">Rules and merchant aliases</a></p>
     {% if rows %}
       <div class="table-responsive">
       <table class="table">

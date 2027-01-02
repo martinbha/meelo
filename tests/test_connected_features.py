@@ -55,6 +55,7 @@ def test_a_rule_turned_off_stops_filing_new_transactions(
 
     assert record(client, bank, "purchase", 4_700).category_id is None
     assert "Turn on" in page(client, "category-rule-list")
+    assert reverse("category-rule-list") in page(client, "category-list")
     first.refresh_from_db()
     assert first.category_id == coffee.pk
 
@@ -74,13 +75,13 @@ def test_an_alias_files_and_groups_another_spelling(
 
     aliased = record(client, bank, "purchase", 2_000, merchant="SBX 0417 Gangnam")
     assert aliased.category_id == coffee.pk
-    assert "Grouped under <strong>starbucks</strong>" in page(
+    assert "Grouped under <strong>Starbucks</strong>" in page(
         client, "transaction-detail", aliased.pk
     )
 
     report = client.get(reverse("report-merchants"), {"year": 2026, "month": 8})
     [line] = report.context["breakdown"].lines
-    assert (line.label.casefold(), line.net_spending_minor) == ("starbucks", 3_000)
+    assert (line.label, line.net_spending_minor) == ("Starbucks", 3_000)
     assert named.category_id is None
 
     alias = MerchantAlias.objects.get()
@@ -101,11 +102,13 @@ def test_a_lookalike_offers_to_join_the_alias_it_resembles(
 
     link = f"?transaction={transaction.pk}&amp;like={alias.pk}"
     assert link in page(client, "transaction-detail", transaction.pk)
+    same = record(client, bank, "purchase", 1_000, merchant="Corner  Shop Seoul")
+    assert "Looks like" not in page(client, "transaction-detail", same.pk)
     form = client.get(
         reverse("merchant-alias-new"), {"transaction": transaction.pk, "like": alias.pk}
     ).context["form"]
     assert form.initial["alias"] == "Corner Shop Seou"
-    assert form.initial["merchant"] == "cornershopseoul"
+    assert form.initial["merchant"] == "Corner Shop Seoul"
 
 
 def test_an_alias_cannot_be_saved_twice_or_built_from_a_strangers_row(
