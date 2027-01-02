@@ -39,6 +39,7 @@ from apps.transactions.models import CanonicalTransaction
 
 from .models import ImportedObservation
 from .risk import projections, score_flags
+from .statements import store_statement
 
 #: Confidence factors that name a review concern rather than a measurement.
 FLAG_FACTORS = ("requires_review",)
@@ -368,6 +369,17 @@ def import_parser_selection(
         document.source_type = source
         document.save(update_fields=["source_type"])
     cards = _cards(document, parser_name, data_key)
+    parsed_statement = selection.statement
+    statement = store_statement(
+        document,
+        parsed_statement,
+        parser=selection.metadata,
+        card=cards.get(parsed_statement.summary.instrument_suffix or "")
+        if parsed_statement
+        else None,
+        data_key=data_key,
+        key_version=key_version,
+    )
     records: list[ImportedObservation] = []
     # Parser order is the screen's reading order, so the row index it yields is
     # also the order review should present.
@@ -375,6 +387,7 @@ def import_parser_selection(
         record = _build(
             document=document, ocr_run=ocr_run, parsed=parsed, row_index=row_index, source=source
         )
+        record.statement = statement
         card = cards.get(parsed.instrument_suffix or "")
         if card:
             record.payment_instrument_guess = card

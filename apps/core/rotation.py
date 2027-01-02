@@ -125,6 +125,7 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
         ),
         (("merchant_blind_index", "merchant_raw_encrypted", "merchant"),),
     ),
+    EncryptedModel("observations.CardStatement", ("total_encrypted",)),
     EncryptedModel(
         "categorization.Category",
         ("name_encrypted", "monthly_budget_encrypted"),

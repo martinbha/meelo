@@ -497,6 +497,7 @@ SUPPORTING_MODELS: Mapping[str, str] = {
     "ledger.ChartOfAccounts": "The double-entry chart the ledger posts into (specification 7).",
     "ledger.LedgerAccount": "Ledger accounts and their normal balances (specification 7).",
     "categorization.CategoryRule": "User categorization rules (specification 18).",
+    "observations.CardStatement": "Card statement totals and due dates (specification 17.2).",
     "processing.RetainedSource": "Encrypted originals kept for review (specification 9).",
     "reconciliation.NearDuplicateDocument": "Perceptually similar screenshots, kept apart from "
     "transaction matches (specification 16.2).",

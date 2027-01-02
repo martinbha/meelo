@@ -164,7 +164,8 @@ def import_document_observations(
             for observation in selection.observations
         )
         selection = replace(selection, observations=observations)
-    if not selection.observations:
+    # A statement that shows only what is owed has no rows, and is still read.
+    if not selection.observations and selection.statement is None:
         metrics.record(
             metrics.PARSER_FAILED,
             parser=selection.metadata.name,
