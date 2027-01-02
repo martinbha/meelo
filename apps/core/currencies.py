@@ -51,10 +51,6 @@ class CurrencyDefinition:
     #: ``$10.25`` lead; a currency written ``10,25 €`` would not.
     symbol_leads: bool = True
 
-    @property
-    def minor_units_per_unit(self) -> int:
-        return 10**self.minor_unit_exponent
-
 
 _DEFINITIONS: tuple[CurrencyDefinition, ...] = (
     CurrencyDefinition("KRW", "South Korean won", "₩", 0),
@@ -76,11 +72,6 @@ _DEFINITIONS: tuple[CurrencyDefinition, ...] = (
 REGISTRY: Mapping[str, CurrencyDefinition] = MappingProxyType(
     {definition.code: definition for definition in _DEFINITIONS}
 )
-
-#: The currency a screenshot is assumed to be in when nothing on it says
-#: otherwise. This is a Korean personal-finance system; a bank list with no
-#: symbol on it is in won.
-DEFAULT_CURRENCY_CODE = "KRW"
 
 
 def normalize_code(code: str) -> str:
@@ -107,10 +98,6 @@ def definition_for(code: str) -> CurrencyDefinition:
 
 def minor_unit_exponent(code: str) -> int:
     return definition_for(code).minor_unit_exponent
-
-
-def symbol_for(code: str) -> str:
-    return definition_for(code).symbol
 
 
 def supported_codes() -> tuple[str, ...]:

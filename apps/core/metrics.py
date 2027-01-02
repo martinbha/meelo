@@ -107,10 +107,6 @@ ALLOWED_LABELS: frozenset[str] = frozenset(
 #: are how a merchant name or an amount would arrive.
 _LABEL_VALUE = re.compile(r"\A[A-Za-z0-9_.:-]{1,64}\Z")
 
-#: Reasons and error codes are the one place a short phrase is useful, so they
-#: allow underscores and hyphens only, which excludes anything OCR produced.
-MAX_LABEL_LENGTH = 64
-
 
 class MetricError(ValueError):
     """A metric cannot be emitted as described."""

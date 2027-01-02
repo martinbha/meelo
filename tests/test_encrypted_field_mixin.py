@@ -27,7 +27,6 @@ from apps.core.crypto import InvalidCiphertextError, is_encrypted_value
 from apps.core.encrypted_fields import (
     EncryptedFieldsMixin,
     UndeclaredEncryptedFieldError,
-    encrypted_column_names,
 )
 from apps.core.rotation import ENCRYPTED_MODELS
 from apps.core.value_objects import Money
@@ -45,6 +44,16 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 PRIMITIVES = frozenset(
     {"encrypt_model_field", "encrypt_model_fields", "decrypt_model_field", "read_model_field"}
 )
+
+
+def encrypted_column_names(model: type[models.Model]) -> tuple[str, ...]:
+    """Read from the schema, so the declaration is checked against something independent."""
+
+    return tuple(
+        field.attname
+        for field in model._meta.concrete_fields
+        if field.attname.endswith("_encrypted")
+    )
 
 
 def encrypted_models() -> list[type[models.Model]]:

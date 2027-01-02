@@ -13,7 +13,6 @@ is refused where it is read.
 from __future__ import annotations
 
 import os
-from decimal import Decimal
 
 import pytest
 
@@ -24,7 +23,6 @@ from apps.core.encrypted_values import (
     decode_money,
     encode_json,
     encode_money,
-    money_from_minor,
 )
 from apps.core.value_objects import Money
 from tests.factories import make_account, make_transaction, make_user
@@ -146,29 +144,6 @@ def test_an_amount_round_trips_with_its_currency_inside_the_payload() -> None:
     assert decode_money(encode_money(Money(-1_025, "USD"))) == Money(-1_025, "USD")
 
 
-def test_a_float_amount_is_refused_rather_than_rounded() -> None:
-    """0.1 + 0.2 is not 0.3, and a total of near-misses is wrong by nothing anyone can name."""
-
-    with pytest.raises(MalformedPayloadError, match="never a float"):
-        money_from_minor(42.9, "KRW")
-    with pytest.raises(MalformedPayloadError):
-        money_from_minor(Decimal("42.9"), "KRW")
-    with pytest.raises(MalformedPayloadError):
-        money_from_minor("42900", "KRW")
-
-
-def test_a_boolean_is_not_an_amount() -> None:
-    """Python says True is an int. Money(True, "KRW") is not what anybody meant."""
-
-    with pytest.raises(MalformedPayloadError):
-        money_from_minor(True, "KRW")
-
-
-def test_a_whole_number_of_minor_units_is_accepted() -> None:
-    assert money_from_minor(42_900, "KRW") == Money(42_900, "KRW")
-    assert money_from_minor(0, "USD") == Money(0, "USD")
-
-
 def test_a_malformed_amount_is_refused_rather_than_read_as_zero() -> None:
     for payload in ("", "not-money", "42900", "abc:KRW", "42900:ZZZ"):
         with pytest.raises(MalformedPayloadError):
@@ -201,7 +176,7 @@ def test_the_mixin_round_trips_an_amount() -> None:
     user = make_user(email="values-money@example.com")
     transaction = make_transaction(user, make_account(user))
 
-    transaction.encrypt_money_field("amount_encrypted", Money(42_900, "KRW"), key=KEY)
+    transaction.encrypt_fields({"amount_encrypted": encode_money(Money(42_900, "KRW"))}, key=KEY)
 
     assert transaction.read_money_field("amount_encrypted", key=KEY) == Money(42_900, "KRW")
     assert "42900" not in transaction.amount_encrypted

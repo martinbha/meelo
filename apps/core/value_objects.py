@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import ClassVar, Self
 
@@ -18,10 +17,6 @@ class CurrencyMismatchError(ValueError):
 
 
 class InvalidMoneyError(ValueError):
-    pass
-
-
-class InvalidDateError(ValueError):
     pass
 
 
@@ -120,9 +115,6 @@ class Money:
     def __abs__(self) -> Money:
         return Money(abs(self.amount_minor), self.currency)
 
-    def is_zero(self) -> bool:
-        return self.amount_minor == 0
-
     def __str__(self) -> str:
         currency = self.resolved_currency
         return f"{self.decimal_amount:.{currency.decimal_places}f} {currency}"
@@ -147,34 +139,3 @@ class Money:
         if definition.symbol_leads:
             return f"{sign}{definition.symbol}{digits}"
         return f"{sign}{digits}\u00a0{definition.symbol}"
-
-
-@dataclass(frozen=True, order=True, slots=True)
-class TransactionDate:
-    value: date
-
-    @classmethod
-    def parse(cls, value: str | date) -> Self:
-        if isinstance(value, date):
-            return cls(value)
-        try:
-            return cls(date.fromisoformat(value.strip()))
-        except (TypeError, ValueError) as exc:
-            raise InvalidDateError(
-                "Transaction dates must use ISO-8601 YYYY-MM-DD format."
-            ) from exc
-
-    @property
-    def year(self) -> int:
-        return self.value.year
-
-    @property
-    def month(self) -> int:
-        return self.value.month
-
-    @property
-    def day(self) -> int:
-        return self.value.day
-
-    def __str__(self) -> str:
-        return self.value.isoformat()

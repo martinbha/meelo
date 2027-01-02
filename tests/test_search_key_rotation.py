@@ -31,7 +31,6 @@ from apps.core.key_management import (
     provision_user_data_key,
 )
 from apps.core.management.commands.rotate_search_key import (
-    index_candidates,
     reindex_user,
     stale_token_count,
 )
@@ -89,7 +88,7 @@ def matching(owner: Any, keys: dict[int, SearchKey]) -> int:
 
     from apps.core.management.commands.rotate_search_key import any_version
 
-    tokens = index_candidates(merchant_blind_index, MERCHANT, user_id=owner.pk, keys=keys)
+    tokens = [merchant_blind_index(MERCHANT, user_id=owner.pk, key=key) for key in keys.values()]
     return (
         CanonicalTransaction.objects.filter(user=owner)
         .filter(any_version("merchant_blind_index", tokens))

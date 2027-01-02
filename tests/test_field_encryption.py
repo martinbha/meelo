@@ -32,7 +32,6 @@ from apps.core.crypto import (
     decrypt_model_field,
     decrypt_value,
     encrypt_model_field,
-    encrypt_model_fields,
     encrypt_value,
     is_encrypted_value,
     model_field_context,
@@ -236,8 +235,7 @@ def test_several_fields_encrypt_together(owner: Any, account: Any) -> None:
         transaction_type=CanonicalTransaction.TransactionType.PURCHASE,
     )
 
-    encrypt_model_fields(
-        transaction,
+    transaction.encrypt_fields(
         {"merchant_encrypted": MERCHANT, "notes_encrypted": "", "counterparty_encrypted": "김대성"},
         key=KEY,
         key_version=1,
@@ -318,7 +316,7 @@ def test_reading_an_encrypted_field_without_a_key_raises(owner: Any, account: An
         currency="KRW",
         transaction_type=CanonicalTransaction.TransactionType.PURCHASE,
     )
-    encrypt_model_fields(transaction, {"merchant_encrypted": MERCHANT}, key=KEY, key_version=1)
+    transaction.encrypt_fields({"merchant_encrypted": MERCHANT}, key=KEY, key_version=1)
 
     with pytest.raises(EncryptionError):
         read_model_field(transaction, "merchant_encrypted")

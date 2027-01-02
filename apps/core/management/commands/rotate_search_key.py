@@ -28,7 +28,7 @@ one another.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -49,24 +49,6 @@ from apps.core.rotation import _record_progress, resume_point
 from apps.users.models import User, UserSearchKey
 
 SEARCH_KIND = "search"
-
-
-def index_candidates(
-    build: Any, value: str, *, user_id: Any, keys: Mapping[int, SearchKey | bytes]
-) -> tuple[str, ...]:
-    """One token per live search key version, for a lookup to match any of.
-
-    During a rotation this returns two. Outside one it returns a single token
-    and the query is exactly what it always was, so the transition costs nothing
-    once it is over.
-    """
-
-    tokens = []
-    for version in sorted(keys, reverse=True):
-        token = build(value, user_id=user_id, key=keys[version])
-        if token:
-            tokens.append(token)
-    return tuple(dict.fromkeys(tokens))
 
 
 def any_version(column: str, tokens: Sequence[str]) -> Q:
