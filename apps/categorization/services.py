@@ -291,7 +291,9 @@ def set_category_active(*, user: Any, category_id: Any, is_active: bool) -> Cate
 
 
 @db_transaction.atomic
-def categorize_transaction(*, transaction_id: Any, user: Any) -> CategoryDecision:
+def categorize_transaction(
+    *, transaction_id: Any, user: Any, data_key: bytes | None = None
+) -> CategoryDecision:
     """Apply the priority engine to one transaction and record what decided it.
 
     Repeating the call is safe and cheap: a decision that matches what is
@@ -309,7 +311,7 @@ def categorize_transaction(*, transaction_id: Any, user: Any) -> CategoryDecisio
     if transaction.status == CanonicalTransaction.Status.CONFIRMED:
         raise ConflictError("Confirmed transactions require explicit category correction.")
 
-    decision = classify(transaction, user=user)
+    decision = classify(transaction, user=user, data_key=data_key)
     if not store_decision(transaction, decision):
         return decision
     if decision.is_categorized:

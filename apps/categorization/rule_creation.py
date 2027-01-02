@@ -205,11 +205,15 @@ def create_rule_from_correction(
 
     reclassified = 0
     if apply_to_existing:
-        reclassified = _apply_backwards(transaction, user=user, scope=resolved)
+        reclassified = _apply_backwards(
+            transaction, user=user, scope=resolved, data_key=encryption_key
+        )
     return RuleCreationResult(resolved, rule, reclassified)
 
 
-def _apply_backwards(transaction: CanonicalTransaction, *, user: Any, scope: RuleScope) -> int:
+def _apply_backwards(
+    transaction: CanonicalTransaction, *, user: Any, scope: RuleScope, data_key: bytes
+) -> int:
     """Reclassify draft transactions the new rule now covers.
 
     Confirmed rows are excluded, and so are rows the user categorised by hand:
@@ -224,5 +228,7 @@ def _apply_backwards(transaction: CanonicalTransaction, *, user: Any, scope: Rul
         .select_for_update()
     )
     return sum(
-        1 for candidate in candidates if store_decision(candidate, classify(candidate, user=user))
+        1
+        for candidate in candidates
+        if store_decision(candidate, classify(candidate, user=user, data_key=data_key))
     )
