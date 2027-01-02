@@ -15,7 +15,7 @@ against hard safety rules before changing either row.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
@@ -81,29 +81,6 @@ class DuplicateScore:
     score: int
     features: tuple[str, ...] = ()
     blocking_reason: str = ""
-
-    @property
-    def is_likely_merge(self) -> bool:
-        return self.score >= LIKELY_MERGE_SCORE
-
-    @property
-    def is_review_candidate(self) -> bool:
-        return REVIEW_CANDIDATE_SCORE <= self.score < LIKELY_MERGE_SCORE
-
-    @property
-    def keeps_separate(self) -> bool:
-        return self.score < REVIEW_CANDIDATE_SCORE
-
-    @property
-    def strength(self) -> str:
-        if self.is_likely_merge:
-            return "likely_merge"
-        if self.is_review_candidate:
-            return "review_candidate"
-        return "weak"
-
-    def as_features(self) -> Mapping[str, Any]:
-        return {"score": self.score, "matched": list(self.features)}
 
 
 def deterministic_key(facts: ObservationFacts, *, search_key: SearchKey | bytes) -> str:

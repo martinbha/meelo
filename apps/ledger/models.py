@@ -143,14 +143,6 @@ class LedgerAccount(EncryptedFieldsMixin, models.Model):
         if errors:
             raise ValidationError(errors)
 
-    def ancestors(self) -> list[LedgerAccount]:
-        result: list[LedgerAccount] = []
-        parent = self.parent
-        while parent is not None:
-            result.append(parent)
-            parent = parent.parent
-        return result
-
     def __str__(self) -> str:
         return f"{self.code} {self.name_blind_index}"
 

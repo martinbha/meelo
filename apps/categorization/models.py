@@ -91,14 +91,6 @@ class Category(EncryptedFieldsMixin, models.Model):
         if errors:
             raise ValidationError(errors)
 
-    def ancestors(self) -> list[Category]:
-        result: list[Category] = []
-        parent = self.parent
-        while parent is not None:
-            result.append(parent)
-            parent = parent.parent
-        return result
-
     def __str__(self) -> str:
         return self.name_blind_index
 

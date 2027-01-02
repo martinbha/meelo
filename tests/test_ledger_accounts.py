@@ -63,7 +63,7 @@ def test_chart_and_ledger_accounts_support_hierarchy(user: Any, chart: ChartOfAc
         assets,
     )
 
-    assert cash.ancestors() == [assets]
+    assert cash.parent == assets
     assert list(assets.children.all()) == [cash]
 
 

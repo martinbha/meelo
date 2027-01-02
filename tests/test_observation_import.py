@@ -16,7 +16,6 @@ from apps.observations.models import ImportedObservation
 from apps.observations.services import (
     ObservationImportError,
     import_parser_selection,
-    observations_for_document,
 )
 from apps.ocr.contracts import BoundingBox
 from apps.parsing.contracts import (
@@ -95,7 +94,9 @@ def test_import_persists_rows_in_screen_order(owner: Any, data_key: bytes) -> No
     assert result.created is True
     assert result.count == 2
     assert [item.row_index for item in result.observations] == [0, 1]
-    stored = list(observations_for_document(document))
+    stored = list(
+        ImportedObservation.objects.filter(source_document=document).order_by("row_index")
+    )
     assert [item.row_index for item in stored] == [0, 1]
     assert all(item.user_id == owner.pk for item in stored)
     assert all(item.source_document_id == document.pk for item in stored)
@@ -329,4 +330,4 @@ def test_observations_never_feed_reports_before_acceptance(owner: Any, data_key:
 
     assert observation.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
     assert observation.is_open is True
-    assert observation.feeds_reports is False
+    assert observation.canonical_transaction_id is None

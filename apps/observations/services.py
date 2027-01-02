@@ -12,7 +12,6 @@ matter most:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,9 +39,6 @@ from apps.transactions.models import CanonicalTransaction
 from .models import ImportedObservation
 from .risk import projections, score_flags
 from .statements import store_statement
-
-#: Confidence factors that name a review concern rather than a measurement.
-FLAG_FACTORS = ("requires_review",)
 
 
 class ObservationImportError(InvalidRequestError):
@@ -481,14 +477,3 @@ def rescore_observation(observation: ImportedObservation, *, save: bool = True) 
     if save:
         observation.save(update_fields=[*updates, "risk_score", "updated_at"])
     return score
-
-
-def observations_for_document(
-    document: SourceDocument, *, statuses: Sequence[str] | None = None
-) -> Any:
-    """Every observation of one document, in screen order."""
-
-    queryset = ImportedObservation.objects.filter(source_document=document)
-    if statuses is not None:
-        queryset = queryset.filter(review_status__in=list(statuses))
-    return queryset.order_by("row_index", "created_at")

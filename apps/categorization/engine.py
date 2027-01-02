@@ -63,19 +63,6 @@ class CategorySource(StrEnum):
     UNCATEGORIZED = "uncategorized"
 
 
-#: The order sources are consulted in. First hit wins, and the order never
-#: varies with the data — two runs over the same transaction agree.
-PRECEDENCE: tuple[CategorySource, ...] = (
-    CategorySource.MANUAL_OVERRIDE,
-    CategorySource.USER_RULE,
-    CategorySource.CARD_RULE,
-    CategorySource.MERCHANT_ALIAS,
-    CategorySource.COUNTERPARTY_RULE,
-    CategorySource.PRIOR_CONFIRMATION,
-    CategorySource.PARSER,
-    CategorySource.UNCATEGORIZED,
-)
-
 #: Sources that represent a decision the user made rather than one the system
 #: guessed. Re-classification leaves these alone.
 USER_DECIDED: frozenset[str] = frozenset({CategorySource.MANUAL_OVERRIDE})
@@ -100,10 +87,6 @@ class CategoryDecision:
     @property
     def is_categorized(self) -> bool:
         return self.category is not None
-
-    @property
-    def is_user_decided(self) -> bool:
-        return self.source in USER_DECIDED
 
 
 def _scoped_to(transaction: CanonicalTransaction) -> Q:

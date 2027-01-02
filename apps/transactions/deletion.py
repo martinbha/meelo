@@ -30,8 +30,7 @@ from django.utils import timezone
 
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, InvalidRequestError
-from apps.ledger.models import LedgerEntry
-from apps.ledger.posting import reverse_transaction_postings, transaction_net_minor
+from apps.ledger.posting import reverse_transaction_postings
 
 from .lifecycle import transition_transaction_status
 from .models import CanonicalTransaction
@@ -195,13 +194,3 @@ def delete_transaction(
         reversal_entry_count=len(reversals),
         released_observation_count=released,
     )
-
-
-def is_ledger_balanced_after_deletion(
-    transaction: CanonicalTransaction, *, data_key: bytes | None = None
-) -> bool:
-    """Whether this transaction's entries now cancel out completely."""
-
-    if not LedgerEntry.objects.filter(transaction=transaction).exists():
-        return True
-    return transaction_net_minor(transaction, data_key=data_key) == 0

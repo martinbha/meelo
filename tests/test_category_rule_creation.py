@@ -125,7 +125,6 @@ def test_the_preview_counts_what_the_rule_would_reach(owner: Any) -> None:
     # One: the other draft from this merchant. The transaction being corrected
     # is handled by the correction itself, not by the rule.
     assert preview.draft_transactions == 1
-    assert preview.writes_a_rule
 
 
 def test_the_preview_shows_the_history_that_stays_as_it_is(owner: Any) -> None:
@@ -169,8 +168,8 @@ def test_the_transaction_only_scope_reaches_nothing_else(owner: Any) -> None:
 
     preview = preview_rule(user=owner, transaction=transaction, scope=RuleScope.TRANSACTION_ONLY)
 
-    assert preview.touches_nothing_yet
-    assert not preview.writes_a_rule
+    assert preview.pending_observations == 0
+    assert preview.draft_transactions == 0
 
 
 def test_a_card_scope_without_a_card_is_refused(owner: Any) -> None:

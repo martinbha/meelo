@@ -35,7 +35,6 @@ from apps.core.searchable import counterparty_index
 from apps.core.value_objects import Currency, InvalidCurrencyError, Money
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
-from apps.ledger.models import LedgerEntry
 from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import (
@@ -719,7 +718,3 @@ def merge_observations(
         for document_id in {item.source_document_id for item in merged}:
             complete_review(document_id, user=user)
     return winner
-
-
-def has_posted_entries(canonical: CanonicalTransaction) -> bool:
-    return LedgerEntry.objects.filter(transaction=canonical).exists()

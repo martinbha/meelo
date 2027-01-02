@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from apps.categorization.engine import (
-    PRECEDENCE,
     CategorySource,
     classify,
 )
@@ -89,19 +88,6 @@ def make_transaction(user: Any, account: Any, **overrides: Any) -> CanonicalTran
 # ---------------------------------------------------------------------------
 # The order itself
 # ---------------------------------------------------------------------------
-
-
-def test_the_precedence_is_the_one_the_specification_names() -> None:
-    assert PRECEDENCE == (
-        CategorySource.MANUAL_OVERRIDE,
-        CategorySource.USER_RULE,
-        CategorySource.CARD_RULE,
-        CategorySource.MERCHANT_ALIAS,
-        CategorySource.COUNTERPARTY_RULE,
-        CategorySource.PRIOR_CONFIRMATION,
-        CategorySource.PARSER,
-        CategorySource.UNCATEGORIZED,
-    )
 
 
 def test_nothing_matching_leaves_the_transaction_visibly_uncategorized(owner: Any) -> None:

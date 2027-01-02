@@ -270,7 +270,6 @@ def test_accepting_creates_exactly_one_canonical_transaction(owner: Any) -> None
     assert CanonicalTransaction.objects.filter(user=owner).count() == 1
     assert row.canonical_transaction_id == canonical.pk
     assert row.review_status == ImportedObservation.ReviewStatus.ACCEPTED
-    assert row.feeds_reports is True
     assert read_money(canonical, "amount_encrypted", data_key=KEY).amount_minor == 4200
     # The amount is stored encrypted, not as a readable string.
     assert canonical.amount_encrypted != "4200:KRW"
@@ -317,7 +316,6 @@ def test_a_corrected_row_keeps_its_corrected_status_on_acceptance(owner: Any) ->
 
     row.refresh_from_db()
     assert row.review_status == ImportedObservation.ReviewStatus.CORRECTED
-    assert row.feeds_reports is True
 
 
 def test_a_risky_row_needs_explicit_confirmation(owner: Any) -> None:
@@ -369,7 +367,7 @@ def test_rejected_rows_never_feed_reports(owner: Any) -> None:
     rejected = reject_observation(row.pk, user=owner, reason="not mine")
 
     assert rejected.review_status == ImportedObservation.ReviewStatus.REJECTED
-    assert rejected.feeds_reports is False
+    assert rejected.canonical_transaction_id is None
     assert rejected.canonical_transaction_id is None
     assert CanonicalTransaction.objects.filter(user=owner).count() == 0
     event = AuditEvent.objects.filter(
@@ -413,7 +411,7 @@ def test_merging_keeps_every_source_traceable(owner: Any) -> None:
     # The merged row is preserved, not deleted, with its own document intact.
     assert ImportedObservation.objects.filter(pk=rows[1].pk).exists()
     assert rows[1].source_document_id is not None
-    assert rows[1].feeds_reports is False
+    assert rows[1].canonical_transaction_id is None
 
 
 def test_merging_is_idempotent_and_refuses_self_merge(owner: Any) -> None:

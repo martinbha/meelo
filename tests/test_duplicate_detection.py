@@ -139,8 +139,6 @@ def test_a_full_match_scores_a_proposed_merge() -> None:
     score = score_pair(left, right)
 
     assert score.score >= LIKELY_MERGE_SCORE
-    assert score.is_likely_merge is True
-    assert score.strength == "likely_merge"
     assert "same_approval_code" in score.features
     assert "exact_amount" in score.features
 
@@ -159,8 +157,6 @@ def test_a_partial_match_is_a_review_candidate() -> None:
     score = score_pair(left, right)
 
     assert REVIEW_CANDIDATE_SCORE <= score.score < LIKELY_MERGE_SCORE
-    assert score.is_review_candidate is True
-    assert score.strength == "review_candidate"
 
 
 def test_unrelated_rows_stay_separate() -> None:
@@ -178,8 +174,7 @@ def test_unrelated_rows_stay_separate() -> None:
 
     score = score_pair(left, right)
 
-    assert score.keeps_separate is True
-    assert score.strength == "weak"
+    assert score.score < REVIEW_CANDIDATE_SCORE
 
 
 def test_same_user_is_required_not_merely_weighted() -> None:

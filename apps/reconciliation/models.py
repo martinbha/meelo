@@ -41,13 +41,6 @@ class ReconciliationMatch(EncryptedFieldsMixin, models.Model):
         CONFIRMED = "confirmed", "Confirmed"
         REJECTED = "rejected", "Rejected"
 
-    class Strength(models.TextChoices):
-        """How the score should be presented, per specification 16.3."""
-
-        LIKELY_MERGE = "likely_merge", "Propose merge"
-        REVIEW_CANDIDATE = "review_candidate", "Likely duplicate"
-        WEAK = "weak", "Keep separate"
-
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

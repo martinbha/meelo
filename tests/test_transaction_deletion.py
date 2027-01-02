@@ -281,7 +281,6 @@ def test_linked_observations_return_to_the_review_queue(owner: Any) -> None:
     )
     row.refresh_from_db()
     assert row.review_status == ImportedObservation.ReviewStatus.ACCEPTED
-    assert row.feeds_reports is True
 
     result = delete_transaction(canonical.pk, user=owner, confirmed=True, data_key=key)
 
@@ -291,7 +290,7 @@ def test_linked_observations_return_to_the_review_queue(owner: Any) -> None:
     assert row.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
     assert row.reviewed_by_id is None
     assert row.is_open is True
-    assert row.feeds_reports is False
+    assert row.canonical_transaction_id is None
 
 
 # ----------------------------------------------------------------------
