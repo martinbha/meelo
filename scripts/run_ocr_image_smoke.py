@@ -41,7 +41,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--cpus",
         "2",
         "--memory",
-        "2g",
+        "3g",
         "--tmpfs",
         "/tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777",
         "--env",

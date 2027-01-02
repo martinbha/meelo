@@ -84,7 +84,9 @@ services:
       resources:
         limits:
           cpus: "2.0"
-          memory: 2g
+          # Text detection peaks near 2.7 GB. Keep this equal to
+          # OCR_ENGINE_MEMORY_LIMIT_MB.
+          memory: 3g
     networks:
       - internal
     tmpfs:

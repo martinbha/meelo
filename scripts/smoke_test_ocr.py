@@ -32,7 +32,7 @@ SMOKE_TEXT = "12345"
 RESOURCE_LIMITS = OcrResourceLimits(
     timeout_seconds=90,
     max_threads=2,
-    memory_bytes=2 * 1024 * 1024 * 1024,
+    memory_bytes=3 * 1024 * 1024 * 1024,
 )
 
 
