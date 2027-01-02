@@ -191,6 +191,23 @@ def test_a_permanent_failure_keeps_only_a_chosen_period(
     assert source_available(document) is kept
 
 
+def test_an_unexpected_failure_keeps_the_original_for_its_retry(
+    owner: Any, client: Any, monkeypatch: Any, settings: Any
+) -> None:
+    document = upload(client)
+
+    process(monkeypatch, settings, error=RuntimeError("engine fell over"))
+
+    job = ProcessingJob.objects.get()
+    assert (job.status, job.last_error_code) == (ProcessingJob.Status.QUEUED, "UNHANDLED_ERROR")
+    assert source_available(document)
+
+    ProcessingJob.objects.update(available_at=timezone.now())
+    process(monkeypatch, settings)
+    document.refresh_from_db()
+    assert document.processing_status == SourceDocument.Status.READY_FOR_REVIEW
+
+
 def test_a_missing_original_is_refused_then_restored_without_new_rows(
     owner: Any, client: Any, monkeypatch: Any, settings: Any
 ) -> None:
