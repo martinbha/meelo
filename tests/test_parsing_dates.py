@@ -8,7 +8,6 @@ from apps.parsing.dates import (
     InvalidDateContextError,
     looks_like_date,
     resolve_date,
-    resolve_row_dates,
 )
 
 SEOUL = "Asia/Seoul"
@@ -99,17 +98,6 @@ def test_surrounding_dates_are_used_when_no_statement_month_exists() -> None:
 
     assert resolved.value == date(2024, 3, 2)
     assert resolved.inference is DateInference.SURROUNDING_ROW_YEAR
-
-
-def test_explicit_rows_inform_partial_rows_in_the_same_screenshot() -> None:
-    resolved = resolve_row_dates(("2024-12-31", "12.30", "오늘"), context())
-
-    assert [item.value for item in resolved] == [
-        date(2024, 12, 31),
-        date(2024, 12, 30),
-        date(2026, 8, 16),
-    ]
-    assert resolved[1].inference is DateInference.SURROUNDING_ROW_YEAR
 
 
 def test_impossible_dates_are_rejected_rather_than_guessed() -> None:

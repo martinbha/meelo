@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -266,31 +265,4 @@ def looks_like_date(text: str) -> bool:
             KOREAN_PARTIAL_DATE_RE,
             PARTIAL_DATE_RE,
         )
-    )
-
-
-def resolve_row_dates(texts: Sequence[str], context: DateContext) -> tuple[ResolvedDate, ...]:
-    """Resolve several tokens, letting confidently dated rows inform the rest.
-
-    Explicit dates found in the first pass are added to the surrounding-row
-    context so partial dates in the same screenshot inherit their year.
-    """
-
-    first_pass = tuple(resolve_date(text, context) for text in texts)
-    explicit = tuple(
-        resolved.value
-        for resolved in first_pass
-        if resolved.value is not None and resolved.inference is DateInference.EXPLICIT
-    )
-    if not explicit or context.statement_month is not None:
-        return first_pass
-    enriched = DateContext(
-        uploaded_at=context.uploaded_at,
-        time_zone=context.time_zone,
-        statement_month=context.statement_month,
-        surrounding_dates=context.surrounding_dates + explicit,
-    )
-    return tuple(
-        resolved if resolved.inference is DateInference.EXPLICIT else resolve_date(text, enriched)
-        for text, resolved in zip(texts, first_pass, strict=True)
     )

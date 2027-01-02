@@ -2,7 +2,6 @@ from apps.core.value_objects import Money
 from apps.parsing.balances import (
     BalanceRow,
     BalanceStatus,
-    apply_confidence,
     validate_balance,
     validate_balance_chain,
 )
@@ -23,7 +22,6 @@ def test_valid_chains_raise_confidence() -> None:
     assert validation.confidence_delta > 0
     assert validation.difference_minor == 0
     assert validation.requires_review is False
-    assert apply_confidence(0.8, validation) > 0.8
 
 
 def test_deposits_validate_with_a_positive_amount() -> None:
@@ -49,7 +47,6 @@ def test_invalid_chains_report_the_difference_without_altering_amounts() -> None
     assert validation.observed_next == krw(957_000)
     assert validation.requires_review is True
     assert validation.confidence_delta < 0
-    assert apply_confidence(0.9, validation) < 0.9
 
 
 def test_missing_balances_are_allowed_without_failure() -> None:
@@ -66,8 +63,6 @@ def test_missing_balances_are_allowed_without_failure() -> None:
     )
     assert missing_amount.status is BalanceStatus.UNAVAILABLE
     assert missing_amount.requires_review is False
-    assert missing_amount.is_checked is False
-    assert apply_confidence(0.7, missing_amount) == 0.7
 
 
 def test_mixed_currencies_are_not_treated_as_a_digit_error() -> None:

@@ -5,10 +5,9 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
-from apps.core.context import request_id_context
 from apps.core.errors import ConflictError, InvalidRequestError, public_error_message
 
-from .models import ProcessingJob, SourceDocument
+from .models import SourceDocument
 
 ALLOWED_DOCUMENT_TRANSITIONS: dict[str, frozenset[str]] = {
     SourceDocument.Status.PENDING: frozenset(
@@ -123,21 +122,4 @@ def transition_document(
             "error_message_encrypted",
         ]
     )
-    return document
-
-
-def retry_failed_document(document_id: Any, *, user: Any) -> SourceDocument:
-    document = transition_document(document_id, user=user, status=SourceDocument.Status.QUEUED)
-    if not ProcessingJob.objects.filter(
-        user=user, document_id=document.pk, status=ProcessingJob.Status.QUEUED
-    ).exists():
-        ProcessingJob.objects.create(
-            user=user,
-            document_id=document.pk,
-            task_name="process_document",
-            payload={
-                "document_id": str(document.pk),
-                "request_id": request_id_context.get(),
-            },
-        )
     return document

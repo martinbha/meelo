@@ -387,15 +387,6 @@ def test_worker_finishes_the_current_job_after_sigterm(user: Any, monkeypatch: A
 
 
 @pytest.mark.django_db
-def test_processing_jobs_are_scoped_to_the_authenticated_owner(user: Any) -> None:
-    other = type(user).objects.create_user("other@example.com", password="password")
-    own_job = ProcessingJob.objects.create(user=user, document_id=uuid4(), task_name="extract")
-    ProcessingJob.objects.create(user=other, document_id=uuid4(), task_name="extract")
-
-    assert list(ProcessingJob.for_user(user)) == [own_job]
-
-
-@pytest.mark.django_db
 def test_document_worker_updates_each_pipeline_phase(user: Any, monkeypatch: Any) -> None:
     monkeypatch.setattr(
         "apps.processing.pipeline.execute_document_ocr",

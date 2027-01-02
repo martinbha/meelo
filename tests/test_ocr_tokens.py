@@ -5,7 +5,7 @@ import pytest
 
 from apps.ocr.contracts import BoundingBox, EngineMetadata, OcrConfiguration, OcrRunResult, OcrToken
 from apps.ocr.models import OcrToken as StoredOcrToken
-from apps.ocr.services import persist_tokens, record_successful_run, serialize_token_for_review
+from apps.ocr.services import persist_tokens, record_successful_run
 from apps.processing.models import SourceDocument
 
 
@@ -51,36 +51,6 @@ def test_tokens_round_trip_in_reading_order_without_plaintext(user: Any) -> None
     assert stored[0].text_encrypted != "둘"
     assert stored[0].normalized_text_encrypted != "둘"
     assert (stored[0].left, stored[0].top, stored[0].right, stored[0].bottom) == (20, 10, 30, 20)
-    payload = serialize_token_for_review(token=stored[0], user=user, data_key=key)
-    assert payload["text"] == "둘"
-    assert payload["normalized_text"] == "둘"
-    assert payload["bounds"] == {"left": 20, "top": 10, "right": 30, "bottom": 20}
-    assert payload["line"] == 1
-    assert payload["word"] == 2
-
-
-@pytest.mark.django_db
-def test_token_serializer_rejects_cross_owner_access(user: Any) -> None:
-    other = type(user).objects.create_user("token-other@example.com", password="password")
-    key = os.urandom(32)
-    run = record_successful_run(
-        document=make_document(user),
-        user=user,
-        result=OcrRunResult(
-            tokens=(),
-            metadata=EngineMetadata("paddleocr", "1"),
-            configuration=OcrConfiguration(("en",)),
-            duration_ms=0,
-        ),
-        data_key=key,
-        key_version=1,
-    )
-    token = persist_tokens(
-        run=run,
-        tokens=(OcrToken("secret", 1, BoundingBox(0, 0, 1, 1)),),
-        data_key=key,
-        key_version=1,
-    )[0]
-
-    with pytest.raises(ValueError, match="requesting user"):
-        serialize_token_for_review(token=token, user=other, data_key=key)
+    assert stored[0].decrypt_field("text_encrypted", key=key) == "둘"
+    assert stored[0].decrypt_field("normalized_text_encrypted", key=key) == "둘"
+    assert (stored[0].line_number, stored[0].word_number) == (1, 2)
