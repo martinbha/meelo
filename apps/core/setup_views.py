@@ -25,6 +25,7 @@ from apps.ledger.chart import FINANCIAL_ACCOUNT_LEDGER_TYPES
 from apps.ledger.models import LedgerAccount
 
 from .audit import record_audit_event
+from .blind_index import SearchKey
 from .currencies import currency_choices
 from .encrypted_values import encode_money
 from .key_scope import request_data_key, request_search_key
@@ -86,12 +87,37 @@ class CardForm(forms.Form):
     last_four = forms.RegexField(r"^[0-9]{4}$", label="Last four digits")
     financial_account = forms.ModelChoiceField(
         queryset=FinancialAccount.objects.none(),
+        required=False,
         help_text="Use a credit-card liability for credit cards or a bank account for debit cards.",
+    )
+    new_liability_name = forms.CharField(
+        max_length=120,
+        required=False,
+        label="Or create a liability account named",
+        help_text="Credit cards only. Uses the card issuer as its institution.",
     )
     settlement_account = forms.ModelChoiceField(
         queryset=FinancialAccount.objects.none(), required=False
     )
-    is_active = forms.BooleanField(initial=True, required=False)
+    is_active = forms.BooleanField(
+        initial=True,
+        required=False,
+        label="Active",
+        help_text="Untick to hide this card from new entries. Its history stays.",
+    )
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or {}
+        if "financial_account" in self.errors:
+            return data
+        account, new_name = data.get("financial_account"), data.get("new_liability_name")
+        if account and new_name:
+            self.add_error("new_liability_name", "Choose an account or name a new one, not both.")
+        elif new_name and data.get("instrument_type") != "credit_card":
+            self.add_error("new_liability_name", "Only a credit card has a liability account.")
+        elif not account and not new_name:
+            self.add_error("financial_account", "Choose the account this card posts to.")
+        return data
 
 
 class CategoryForm(forms.Form):
@@ -192,6 +218,34 @@ def save_opening_balance(
     )
 
 
+def create_liability_account(
+    form: CardForm, *, user: Any, data_key: bytes, search_key: SearchKey | bytes
+) -> FinancialAccount:
+    """The account a new credit card owes against, made while adding the card."""
+
+    name, issuer = form.cleaned_data["new_liability_name"], form.cleaned_data["issuer"]
+    settlement = form.cleaned_data.get("settlement_account")
+    account = FinancialAccount(
+        user=user,
+        account_type=FinancialAccount.AccountType.CREDIT_CARD_LIABILITY,
+        currency=settlement.currency if settlement else "KRW",
+        name_blind_index=name_index(FinancialAccount, name, user, search_key),
+        institution_blind_index=institution_index(issuer, user_id=user.pk, key=search_key),
+    )
+    if FinancialAccount.objects.filter(
+        user=user, name_blind_index=account.name_blind_index
+    ).exists():
+        raise ValidationError({"new_liability_name": "This name is already in use."})
+    account.encrypt_fields(
+        {"name_encrypted": name, "institution_encrypted": issuer},
+        key=data_key,
+        key_version=user.encryption_key_version,
+    )
+    account.full_clean(exclude=["opening_balance_encrypted"])
+    account.save()
+    return account
+
+
 SETUP: dict[str, tuple[Any, Any, str]] = {
     "account": (FinancialAccount, AccountForm, "financial-account-list"),
     "card": (PaymentInstrument, CardForm, "instrument-list"),
@@ -219,7 +273,12 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
             opening = stored_opening_balance(instance, data_key=key)
             initial["opening_balance"] = opening.decimal_amount if opening else None
         for field in form_type.base_fields:
-            if field in {"monthly_budget", "budget_currency", "opening_balance"}:
+            if field in {
+                "monthly_budget",
+                "budget_currency",
+                "opening_balance",
+                "new_liability_name",
+            }:
                 continue
             encrypted = f"{field}_encrypted"
             initial[field] = (
@@ -243,7 +302,7 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
         secrets = {}
         for field, value in form.cleaned_data.items():
             encrypted = f"{field}_encrypted"
-            if field in {"budget_currency", "opening_balance"}:
+            if field in {"budget_currency", "opening_balance", "new_liability_name"}:
                 continue
             if field == "monthly_budget":
                 secrets[encrypted] = (
@@ -280,6 +339,10 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                     duplicates = duplicates.filter(parent=instance.parent)
                 if duplicates.exists():
                     raise ValidationError({"name": "This name is already in use."})
+                if kind == "card" and form.cleaned_data["new_liability_name"]:
+                    instance.financial_account = create_liability_account(
+                        form, user=user, data_key=key, search_key=search_key
+                    )
                 instance.full_clean(
                     exclude=["opening_balance_encrypted"] if kind == "account" else []
                 )
