@@ -35,6 +35,7 @@ from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
 from apps.ledger.models import LedgerEntry
 from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
+from apps.processing.retention import complete_review
 from apps.transactions.idempotency import (
     OBSERVATION_SOURCE,
     save_once,
@@ -578,6 +579,7 @@ def accept_observation(
         )
 
     _link_accepted(observation, canonical, user=user)
+    complete_review(observation.source_document_id, user=user)
 
     record_audit_event(
         user=user,
@@ -617,6 +619,7 @@ def reject_observation(observation_id: Any, *, user: Any, reason: str = "") -> I
         # so free text can never smuggle values into the audit log.
         metadata={"reason_length": len(reason)},
     )
+    complete_review(observation.source_document_id, user=user)
     return observation
 
 
@@ -677,6 +680,8 @@ def merge_observations(
                 "source_document_ids": sorted({str(item.source_document_id) for item in merged}),
             },
         )
+        for document_id in {item.source_document_id for item in merged}:
+            complete_review(document_id, user=user)
     return winner
 
 

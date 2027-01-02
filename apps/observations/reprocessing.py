@@ -16,6 +16,7 @@ from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError, InvalidRequestError
 from apps.ocr.models import OcrRun
 from apps.processing.models import ProcessingJob, SourceDocument
+from apps.processing.sources import SourceUnavailableError, read_source, source_available
 from apps.processing.state import transition_document
 
 from .models import ImportedObservation
@@ -69,7 +70,9 @@ def is_latest_run(run: OcrRun) -> bool:
 
 
 @db_transaction.atomic
-def request_reprocess(document_id: Any, *, user: Any) -> ReprocessRequest:
+def request_reprocess(
+    document_id: Any, *, user: Any, data_key: bytes | None = None
+) -> ReprocessRequest:
     """Queue another OCR pass for a document, refusing concurrent reruns."""
 
     document = (
@@ -83,10 +86,12 @@ def request_reprocess(document_id: Any, *, user: Any) -> ReprocessRequest:
         raise ReprocessError(
             f"A document in state '{document.processing_status}' cannot be reprocessed."
         )
-    if document.original_deleted_at is not None:
-        raise ReprocessError(
-            "The original image was deleted under the retention policy, so it cannot be read again."
-        )
+    # Asked before queuing: a job for an image nobody can open would only fail
+    # later, after the document had already left review.
+    if data_key is not None:
+        read_source(document, data_key=data_key)
+    elif not source_available(document):
+        raise SourceUnavailableError("The original screenshot is no longer stored.")
 
     previous_status = document.processing_status
     preserved_runs = OcrRun.objects.filter(source_document=document).count()

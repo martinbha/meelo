@@ -36,6 +36,9 @@ class ScreenshotUploadForm(forms.Form):
     retention_policy = forms.ChoiceField(
         choices=SourceDocument.RetentionPolicy.choices,
         initial=SourceDocument.RetentionPolicy.IMMEDIATE,
+        label="Keep the original",
+        help_text="Originals are stored encrypted. Without a fixed period, one is deleted once "
+        "every row is reviewed, or after 30 days.",
     )
 
     def clean_screenshot(self) -> Any:

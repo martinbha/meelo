@@ -49,21 +49,30 @@ class UploadCreateView(LoginRequiredMixin, FormView):  # type: ignore[type-arg]
         return kwargs
 
     def form_valid(self, form: ScreenshotUploadForm) -> HttpResponse:
-        queued = 0
+        queued = restored = 0
         for index, file in enumerate(form.cleaned_data["screenshot"], 1):
             try:
-                create_uploaded_document(
+                document = create_uploaded_document(
                     user=self.request.user,
                     uploaded_file=file,
                     retention_policy=form.cleaned_data["retention_policy"],
                     statement_month=form.cleaned_data["statement_month"],
                     data_key=request_data_key(self.request),
                 )
-                queued += 1
+                if document.processing_status == SourceDocument.Status.QUEUED:
+                    queued += 1
+                else:
+                    restored += 1
             except ApplicationError as exc:
                 form.add_error("screenshot", f"File {index} — {exc.public_message}")
         if queued:
             messages.success(self.request, f"{queued} screenshot(s) queued for processing.")
+        if restored:
+            messages.success(
+                self.request,
+                f"{restored} original screenshot(s) restored. Rows already read are unchanged; "
+                "open the review page to read one again.",
+            )
         if form.errors:
             return self.form_invalid(form)
         return super().form_valid(form)
