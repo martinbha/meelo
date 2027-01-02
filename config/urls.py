@@ -13,6 +13,7 @@ from django.views.generic import RedirectView
 from django.views.static import serve as serve_static
 
 from apps.categorization.views import (
+    CategoryArchiveView,
     CategoryCorrectionView,
     CategoryListView,
     CategoryRuleListView,
@@ -227,6 +228,18 @@ urlpatterns = [
     ),
     path("categories/new/", setup, {"kind": "category"}, name="category-new"),
     path("categories/<uuid:pk>/edit/", setup, {"kind": "category"}, name="category-edit"),
+    path(
+        "categories/<uuid:pk>/archive/",
+        CategoryArchiveView.as_view(),
+        {"is_active": False},
+        name="category-archive",
+    ),
+    path(
+        "categories/<uuid:pk>/restore/",
+        CategoryArchiveView.as_view(),
+        {"is_active": True},
+        name="category-restore",
+    ),
     path("categories/", CategoryListView.as_view(), name="category-list"),
     path("rules/", CategoryRuleListView.as_view(), name="category-rule-list"),
     path("account/security/", AccountSecurityView.as_view(), name="account-security"),
