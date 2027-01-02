@@ -49,7 +49,18 @@
         </tr>
       </thead>
       <tbody>
-        {% for line in breakdown.lines %}
+        {% if grouping == 'category' %}
+          {% for node in tree %}{% with line=node.line %}
+          <tr {% if not line.key %}class="unassigned"{% endif %}>
+            <th scope="row" class="tree-depth-{{ node.depth }}"><a href="{% url 'transaction-list' %}?category={{ line.key|default:'none' }}{% if node.is_direct %}&amp;direct=1{% endif %}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}&amp;currency={{ currency|urlencode }}">{{ line.label }}</a></th>
+            <td>{{ line.gross_spending_minor|money:currency }}</td>
+            <td>{% if line.has_refunds %}−{{ line.refunds_minor|money:currency }}{% else %}—{% endif %}</td>
+            <td>{{ line.net_spending_minor|money:currency }}</td>
+            <td>{{ line.transaction_count }}</td>
+          </tr>
+          {% endwith %}{% endfor %}
+        {% else %}
+          {% for line in breakdown.lines %}
           <tr {% if not line.key %}class="unassigned"{% endif %}>
             <th scope="row">{{ line.label }}</th>
             <td>{{ line.gross_spending_minor|money:currency }}</td>
@@ -57,7 +68,8 @@
             <td>{{ line.net_spending_minor|money:currency }}</td>
             <td>{{ line.transaction_count }}</td>
           </tr>
-        {% endfor %}
+          {% endfor %}
+        {% endif %}
       </tbody>
       <tfoot>
         <tr>
@@ -69,6 +81,10 @@
         </tr>
       </tfoot>
     </table>
+
+    {% if grouping == 'category' %}
+      <p class="merge-help">A category's figures include its subcategories. Only the top level adds up to the total.</p>
+    {% endif %}
 
     {% if reconciles is False %}
       <p class="error-state">

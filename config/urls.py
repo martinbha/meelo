@@ -57,6 +57,7 @@ from apps.reports.views import (
     MerchantReportView,
     OverviewReportView,
     SpendingReportView,
+    TrendReportView,
     WorkloadReportView,
 )
 from apps.transactions.views import (
@@ -190,6 +191,7 @@ urlpatterns = [
         name="match-action",
     ),
     path("reports/monthly/", OverviewReportView.as_view(), name="report-overview"),
+    path("reports/trend/", TrendReportView.as_view(), name="report-trend"),
     path("reports/categories/", SpendingReportView.as_view(), name="report-categories"),
     path("reports/merchants/", MerchantReportView.as_view(), name="report-merchants"),
     path("reports/accounts/", AccountReportView.as_view(), name="report-accounts"),

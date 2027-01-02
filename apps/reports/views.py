@@ -8,7 +8,7 @@ expensive to leak, which settles the trade (specification 22.5).
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import MINYEAR, date
 from typing import Any
 
 from django.contrib import messages
@@ -36,13 +36,13 @@ from apps.instruments.models import PaymentInstrument
 from apps.reconciliation.services import queue_match_ids
 
 from .activity import account_activity, instrument_activity
-from .breakdown import category_breakdown, merchant_breakdown, reconciles
+from .breakdown import category_breakdown, category_tree, merchant_breakdown, reconciles
 from .forms import ExportRequestForm
 from .models import TransactionExport
 from .monthly import monthly_context
 from .overview import period_overview
 from .services import available_exports, create_export, delete_export, read_export
-from .spending import month_bounds, monthly_spending
+from .spending import month_bounds, monthly_spending, monthly_trend
 from .workload import outstanding_work
 
 DEFAULT_CURRENCY = "KRW"
@@ -147,6 +147,11 @@ class SpendingReportView(LoginRequiredMixin, View):
                 "currency": currency,
                 "selected_category": category_id,
                 "category_options": category_options,
+                "tree": (
+                    category_tree(request.user, breakdown, data_key=data_key)
+                    if self.grouping == "category"
+                    else ()
+                ),
             },
         )
 
@@ -253,6 +258,53 @@ class OverviewReportView(LoginRequiredMixin, View):
                 "month": month,
                 "start": start,
                 "end": end,
+                "currency": currency,
+            },
+        )
+
+
+#: Period lengths the trend offers. Bounded because every month is decrypted.
+TREND_MONTHS = (3, 6, 12, 24)
+
+
+@method_decorator(never_cache, name="dispatch")
+class TrendReportView(LoginRequiredMixin, View):
+    """Income, spending and the difference, month by month."""
+
+    template_name = "reports/trend_report.html"
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        year, month = _month(request)
+        currency = normalize_code(request.GET.get("currency") or DEFAULT_CURRENCY)
+        requested = request.GET.get("months") or "6"
+        if (
+            not is_supported(currency)
+            or requested not in {str(length) for length in TREND_MONTHS}
+            # Too close to the first year to have two years before it.
+            or year <= MINYEAR + 2
+        ):
+            return render_error_page(request, status=400)
+        rows = monthly_trend(
+            request.user,
+            year=year,
+            month=month,
+            months=int(requested),
+            currency=currency,
+            data_key=request_data_key(request),
+        )
+        return render(
+            request,
+            self.template_name,
+            {
+                "rows": rows,
+                "months": int(requested),
+                "month_options": TREND_MONTHS,
+                "income_minor": sum(totals.income_minor for _, totals in rows),
+                "spending_minor": sum(totals.net_spending_minor for _, totals in rows),
+                "net_minor": sum(totals.net_position_minor for _, totals in rows),
+                "neutral_minor": sum(totals.neutral_minor for _, totals in rows),
+                "year": year,
+                "month": month,
                 "currency": currency,
             },
         )

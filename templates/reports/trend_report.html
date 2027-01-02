@@ -1,0 +1,69 @@
+{% extends base_template %}
+{% load finance_money %}
+{% block title %}Income and spending trend{% endblock %}
+
+{% block content %}
+<section class="trend-report">
+  <h1>Income and spending trend</h1>
+  <p class="report-period">{{ months }} months to {{ year }}-{{ month|stringformat:"02d" }} · {{ currency }}</p>
+
+  <nav class="queue-filters" aria-label="Reports">
+    <a href="{% url 'report-overview' %}?year={{ year }}&amp;month={{ month }}">Overview</a>
+    <a href="{% url 'report-trend' %}?year={{ year }}&amp;month={{ month }}" aria-current="page">Trend</a>
+    <a href="{% url 'report-categories' %}?year={{ year }}&amp;month={{ month }}">By category</a>
+  </nav>
+
+  <form method="get" class="report-filters" hx-boost="false">
+    <label>Year <input type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
+    <label>Month <input type="number" name="month" value="{{ month }}" min="1" max="12"></label>
+    <label>Months
+      <select name="months">
+        {% for option in month_options %}
+          <option value="{{ option }}" {% if option == months %}selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Currency <input type="text" name="currency" value="{{ currency }}" size="3"></label>
+    <button type="submit">Show</button>
+  </form>
+
+  <div class="table-scroll">
+    <table class="queue-table">
+      <caption class="visually-hidden">Income, net spending and the difference for each month</caption>
+      <thead>
+        <tr>
+          <th scope="col">Month</th>
+          <th scope="col">Income</th>
+          <th scope="col">Net spending</th>
+          <th scope="col">Difference</th>
+          <th scope="col">Moved, not counted</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for first, totals in rows %}
+          <tr>
+            <th scope="row"><a href="{% url 'report-overview' %}?year={{ first.year }}&amp;month={{ first.month }}&amp;currency={{ currency|urlencode }}">{{ first|date:"F Y" }}</a></th>
+            <td>{{ totals.income_minor|money:currency }}</td>
+            <td>{{ totals.net_spending_minor|money:currency }}</td>
+            <td>{{ totals.net_position_minor|money:currency }}</td>
+            <td>{{ totals.neutral_minor|money:currency }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Total</th>
+          <td>{{ income_minor|money:currency }}</td>
+          <td>{{ spending_minor|money:currency }}</td>
+          <td>{{ net_minor|money:currency }}</td>
+          <td>{{ neutral_minor|money:currency }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  <p class="merge-help">
+    Transfers between your accounts, card and loan payments, and cash withdrawals
+    are neither income nor spending. They are in the last column.
+  </p>
+</section>
+{% endblock %}
