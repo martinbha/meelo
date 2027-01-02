@@ -11,7 +11,7 @@ from django.views.generic import View
 
 from apps.core.key_scope import request_data_key
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
-from apps.ledger.balances import financial_account_balances
+from apps.ledger.balances import financial_account_balances, positions
 
 from .models import FinancialAccount
 
@@ -39,7 +39,11 @@ class FinancialAccountListView(LoginRequiredMixin, View):
             row = _readable(account, data_key)
             row["balances"] = balances.get(account.pk, {})
             rows.append(row)
-        return render(request, self.template_name, {"rows": rows})
+        return render(
+            request,
+            self.template_name,
+            {"rows": rows, "positions": positions(request.user, data_key=data_key).values()},
+        )
 
 
 class FinancialAccountDetailView(LoginRequiredMixin, View):
