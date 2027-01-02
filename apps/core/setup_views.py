@@ -15,13 +15,14 @@ from django.views.decorators.http import require_http_methods
 from apps.categorization.models import Category
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
+from apps.ledger.models import LedgerAccount
 
 from .audit import record_audit_event
 from .currencies import currency_choices
 from .encrypted_values import encode_money
 from .key_scope import request_data_key, request_search_key
 from .names import name_index, named_choices
-from .ownership import get_owned_object_or_404
+from .ownership import get_owned_object_or_404, selectable
 from .searchable import institution_index
 from .value_objects import Money
 
@@ -80,6 +81,42 @@ class CategoryForm(forms.Form):
     parent = forms.ModelChoiceField(queryset=Category.objects.none(), required=False)
 
 
+def add_model_errors(form: forms.Form, error: ValidationError) -> None:
+    """Put each model error beside the field that caused it.
+
+    Encrypted columns are named after their form field plus a suffix, so the
+    suffix is dropped. Anything with no field of its own stays at the top.
+    """
+
+    if not hasattr(error, "error_dict"):
+        form.add_error(None, error)
+        return
+    for name, messages in error.message_dict.items():
+        field = name.removesuffix("_encrypted")
+        for message in messages:
+            form.add_error(field if field in form.fields else None, message)
+
+
+def rename_ledger_account(
+    account: FinancialAccount, *, name: str, data_key: bytes, key_version: int
+) -> None:
+    """Keep the ledger's copy of an account name in step with a rename.
+
+    Ledger accounts are found by name index as well as by account. Left behind,
+    the old index would hand this account's ledger to the next account created
+    under the old name.
+    """
+
+    for ledger_account in LedgerAccount.objects.filter(financial_account=account):
+        if ledger_account.name_blind_index == account.name_blind_index:
+            continue
+        ledger_account.name_blind_index = account.name_blind_index
+        ledger_account.encrypt_fields(
+            {"name_encrypted": name}, key=data_key, key_version=key_version
+        )
+        ledger_account.save()
+
+
 SETUP: dict[str, tuple[Any, Any, str]] = {
     "account": (FinancialAccount, AccountForm, "financial-account-list"),
     "card": (PaymentInstrument, CardForm, "instrument-list"),
@@ -117,7 +154,9 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
     )
     if kind == "card":
         for field in ("financial_account", "settlement_account"):
-            form.fields[field].queryset = FinancialAccount.objects.filter(user=user, is_active=True)
+            form.fields[field].queryset = selectable(
+                FinancialAccount, user, keep=getattr(instance, f"{field}_id")
+            )
     if kind == "category":
         form.fields["parent"].queryset = Category.objects.filter(user=user).exclude(pk=instance.pk)
     if form.is_valid():
@@ -153,7 +192,7 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                 if kind == "category":
                     duplicates = duplicates.filter(parent=instance.parent)
                 if duplicates.exists():
-                    raise ValidationError("This name is already in use.")
+                    raise ValidationError({"name": "This name is already in use."})
                 instance.full_clean(
                     exclude=["opening_balance_encrypted"] if kind == "account" else []
                 )
@@ -162,6 +201,13 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                         card.financial_account = instance
                         card.clean()
                 instance.save()
+                if kind == "account":
+                    rename_ledger_account(
+                        instance,
+                        name=form.cleaned_data["name"],
+                        data_key=key,
+                        key_version=user.encryption_key_version,
+                    )
                 if kind == "card":
                     record_audit_event(
                         user=user,
@@ -174,10 +220,9 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                     )
                 return redirect(back)
         except ValidationError as error:
-            for message in error.messages:
-                form.add_error(None, message)
+            add_model_errors(form, error)
         except IntegrityError:
-            form.add_error(None, "This name is already in use.")
+            form.add_error("name", "This name is already in use.")
     return render(
         request, "setup.html", {"form": form, "kind": kind, "back": back, "editing": bool(pk)}
     )
