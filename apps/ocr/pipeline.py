@@ -225,6 +225,7 @@ def parse_ocr_runs(
         height=document.image_height,
         institution_hint=override,
         manual_source_override=override,
+        manual_source_type=document.source_type_override or None,
         # The upload moment and the user's time zone date every relative and
         # partial row on the screen.
         statement_month=document.statement_month,

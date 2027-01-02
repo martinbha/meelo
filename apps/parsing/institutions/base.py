@@ -392,8 +392,10 @@ class InstitutionParser(ScreenshotParser):
     # ------------------------------------------------------------------
 
     def detect_source_type(self, document: DocumentMetadata, haystack: str) -> str:
-        """Infer what kind of screen this is from its markers."""
+        """What kind of screen this is: as stated, else as its markers say."""
 
+        if document.manual_source_type:
+            return document.manual_source_type
         for source_type, markers in self.profile.source_type_markers.items():
             if any(_folded(marker) in haystack for marker in markers):
                 return source_type

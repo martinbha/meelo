@@ -23,8 +23,12 @@
       <fieldset>
         <legend>Read this screenshot as</legend>
         <p class="field-help">
-          Detected as {{ document.get_source_type_display }}. Change this when the
-          guess is wrong, then re-run OCR so the right parser reads the screenshot.
+          Detected as {{ document.get_source_type_display }}.
+          {% if document.source_type_override %}
+            You set it to {{ document.get_source_type_override_display }}, which is used instead.
+          {% endif %}
+          Change this when the guess is wrong, then re-run OCR so the right parser
+          reads the screenshot.
         </p>
         {{ override_form.as_p }}
         <button type="submit" class="secondary">Save reading</button>
