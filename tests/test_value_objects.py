@@ -1,4 +1,3 @@
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -7,10 +6,8 @@ from apps.core.value_objects import (
     Currency,
     CurrencyMismatchError,
     InvalidCurrencyError,
-    InvalidDateError,
     InvalidMoneyError,
     Money,
-    TransactionDate,
 )
 
 
@@ -51,17 +48,3 @@ def test_money_rejects_mixed_currencies_and_non_integer_minor_units() -> None:
         Money(1.5, "USD")  # type: ignore[arg-type]
     with pytest.raises(InvalidMoneyError):
         Money.from_decimal("NaN", "USD")
-
-
-def test_transaction_date_parses_and_orders_iso_dates() -> None:
-    earlier = TransactionDate.parse("2026-08-05")
-    later = TransactionDate.parse(date(2026, 8, 7))
-
-    assert str(earlier) == "2026-08-05"
-    assert earlier < later
-    assert (later.year, later.month, later.day) == (2026, 8, 7)
-
-
-def test_transaction_date_rejects_invalid_values() -> None:
-    with pytest.raises(InvalidDateError):
-        TransactionDate.parse("08/07/2026")

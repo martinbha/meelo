@@ -11,9 +11,6 @@ link somebody kept, not an error to correct.
 
 from __future__ import annotations
 
-import base64
-import os
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,20 +18,10 @@ from django.test import Client
 from django.urls import Resolver404, resolve, reverse
 
 from apps.core.key_management import provision_user_data_key
-from config.routes import MOVED_ROUTES, SAMPLE_UUID, SPECIFICATION_ROUTES
 from tests.factories import make_user
+from tests.support.routes import MOVED_ROUTES, SAMPLE_UUID, SPECIFICATION_ROUTES
 
 PASSWORD = "route-password"
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
 
 
 @pytest.fixture

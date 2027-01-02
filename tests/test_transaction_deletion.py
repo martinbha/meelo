@@ -9,13 +9,11 @@ report, and the screenshot rows that fed it are back in the queue.
 
 from __future__ import annotations
 
-import base64
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -65,16 +63,6 @@ from tests.factories import (
 pytestmark = pytest.mark.django_db
 
 PASSWORD = "deletion-password"
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
 
 
 @pytest.fixture
@@ -281,7 +269,6 @@ def test_linked_observations_return_to_the_review_queue(owner: Any) -> None:
     )
     row.refresh_from_db()
     assert row.review_status == ImportedObservation.ReviewStatus.ACCEPTED
-    assert row.feeds_reports is True
 
     result = delete_transaction(canonical.pk, user=owner, confirmed=True, data_key=key)
 
@@ -291,7 +278,7 @@ def test_linked_observations_return_to_the_review_queue(owner: Any) -> None:
     assert row.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
     assert row.reviewed_by_id is None
     assert row.is_open is True
-    assert row.feeds_reports is False
+    assert row.canonical_transaction_id is None
 
 
 # ----------------------------------------------------------------------

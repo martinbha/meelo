@@ -71,14 +71,6 @@ class RulePreview:
     #: Transactions the user categorised by hand, which outrank any rule.
     manually_categorized: int
 
-    @property
-    def writes_a_rule(self) -> bool:
-        return self.scope is not RuleScope.TRANSACTION_ONLY
-
-    @property
-    def touches_nothing_yet(self) -> bool:
-        return self.pending_observations == 0 and self.draft_transactions == 0
-
 
 def _resolve_scope(value: str | RuleScope) -> RuleScope:
     try:

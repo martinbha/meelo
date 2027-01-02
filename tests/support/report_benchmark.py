@@ -29,11 +29,10 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from apps.reports.amounts import transaction_amount
+from apps.reports.grouping import amount_in
+from apps.reports.spending import SpendingTotals, accumulate_amounts, reportable_transactions
 from apps.transactions.models import CanonicalTransaction
-
-from .amounts import transaction_amount
-from .grouping import amount_in
-from .spending import SpendingTotals, accumulate_amounts, reportable_transactions
 
 #: What a month's report may cost before it needs attention, in milliseconds per
 #: 1,000 transactions. Generous on purpose: these are the numbers that decide

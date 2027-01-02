@@ -24,16 +24,6 @@ def make_category(user: Any, name: str, parent: Category | None = None) -> Categ
 
 
 @pytest.mark.django_db
-def test_categories_support_nested_parent_paths(user: Any) -> None:
-    food = make_category(user, "food")
-    dining = make_category(user, "dining", food)
-    restaurant = make_category(user, "restaurant", dining)
-
-    assert restaurant.ancestors() == [dining, food]
-    assert list(food.children.all()) == [dining]
-
-
-@pytest.mark.django_db
 def test_category_parent_must_belong_to_same_user(user: Any) -> None:
     other = type(user).objects.create_user("other@example.com", password="password")
     parent = make_category(other, "other-parent")

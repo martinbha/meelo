@@ -26,13 +26,6 @@ from apps.observations.services import import_parser_selection
 from apps.parsing.contracts import ParserMetadata, ParserSupport
 from apps.parsing.registry import ParserSelection
 from apps.reconciliation.duplicates import find_duplicate_candidates
-from apps.reconciliation.fixture_harness import (
-    ReconciliationFixtureError,
-    ReconciliationScenario,
-    load_scenario,
-    load_scenarios,
-    parsed_observations,
-)
 from apps.reconciliation.matching import match_credit_card_settlement
 from apps.reconciliation.models import ReconciliationMatch
 from apps.reconciliation.refunds import confirm_refund_match, propose_refund_matches
@@ -60,6 +53,13 @@ from tests.factories import (
     make_ledger_accounts,
     make_ocr_run,
     make_user,
+)
+from tests.support.reconciliation_fixtures import (
+    ReconciliationFixtureError,
+    ReconciliationScenario,
+    load_scenario,
+    load_scenarios,
+    parsed_observations,
 )
 
 pytestmark = pytest.mark.django_db

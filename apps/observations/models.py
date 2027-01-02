@@ -100,8 +100,6 @@ class ImportedObservation(EncryptedFieldsMixin, models.Model):
 
     #: Statuses that have left the queue and must not feed reports.
     RESOLVED_STATUSES = frozenset({ReviewStatus.REJECTED, ReviewStatus.MERGED})
-    #: Statuses a reviewer has actioned in the affirmative.
-    ACCEPTED_STATUSES = frozenset({ReviewStatus.ACCEPTED, ReviewStatus.CORRECTED})
 
     class Direction(models.TextChoices):
         DEBIT = "debit", "Debit"
@@ -386,19 +384,6 @@ class ImportedObservation(EncryptedFieldsMixin, models.Model):
         """Whether the observation still needs a reviewer decision."""
 
         return self.review_status == self.ReviewStatus.UNREVIEWED
-
-    @property
-    def feeds_reports(self) -> bool:
-        """Whether this observation may contribute to financial reporting.
-
-        Rejected and merged rows never do, which is what keeps a discarded
-        candidate out of spending totals.
-        """
-
-        return (
-            self.review_status in self.ACCEPTED_STATUSES
-            and self.canonical_transaction_id is not None
-        )
 
     def __str__(self) -> str:
         return f"{self.occurred_at or 'undated'} ({self.review_status})"

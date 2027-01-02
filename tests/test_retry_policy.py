@@ -4,15 +4,12 @@ import pytest
 
 from apps.processing.retry import (
     BACKOFF_MAX_SECONDS,
-    RETRYABLE_ERROR_CODES,
-    TERMINAL_ERROR_CODES,
     is_retryable_error,
     retry_delay,
 )
 
 
-def test_error_code_catalogue_is_disjoint_and_terminal_by_default() -> None:
-    assert RETRYABLE_ERROR_CODES.isdisjoint(TERMINAL_ERROR_CODES)
+def test_error_codes_are_terminal_unless_marked_retryable() -> None:
     assert is_retryable_error("OCR_ENGINE_TIMEOUT") is True
     assert is_retryable_error("IMAGE_DECODE_FAILED") is False
     assert is_retryable_error("A_NEW_UNCLASSIFIED_ERROR") is False

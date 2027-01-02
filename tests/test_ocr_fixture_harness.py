@@ -6,8 +6,9 @@ from django.test import override_settings
 from PIL import Image
 
 from apps.ocr.contracts import BoundingBox, EngineMetadata, OcrConfiguration, OcrRunResult
-from apps.ocr.fixture_harness import load_fixture_cases, render_debug_overlay, run_fixture_suite
+from apps.ocr.debug_overlay import render_debug_overlay
 from apps.ocr.matching import MatchStatus, TokenCandidate, TokenGroup
+from tests.support.ocr_fixtures import load_fixture_cases, run_fixture_suite
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "ocr"
 

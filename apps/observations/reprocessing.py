@@ -64,11 +64,6 @@ def latest_run(document: SourceDocument) -> OcrRun | None:
     return OcrRun.objects.filter(source_document=document).order_by("-created_at", "-pk").first()
 
 
-def is_latest_run(run: OcrRun) -> bool:
-    current = latest_run(run.source_document)
-    return current is not None and current.pk == run.pk
-
-
 @db_transaction.atomic
 def request_reprocess(
     document_id: Any, *, user: Any, data_key: bytes | None = None

@@ -15,10 +15,6 @@ from apps.core.ownership import get_owned_object_or_404, owned_queryset
 from .models import PaymentInstrument
 
 
-def _data_key(request: HttpRequest) -> bytes:
-    return request_data_key(request)
-
-
 def _readable(instrument: PaymentInstrument, data_key: bytes) -> dict[str, Any]:
     return {
         "instrument": instrument,
@@ -31,7 +27,7 @@ class PaymentInstrumentListView(LoginRequiredMixin, View):
     template_name = "instruments/instrument_list.html"
 
     def get(self, request: HttpRequest) -> HttpResponse:
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         rows = [
             _readable(instrument, data_key)
             for instrument in owned_queryset(PaymentInstrument, request.user).select_related(
@@ -46,4 +42,4 @@ class PaymentInstrumentDetailView(LoginRequiredMixin, View):
 
     def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
         instrument = get_owned_object_or_404(PaymentInstrument, request.user, pk=pk)
-        return render(request, self.template_name, _readable(instrument, _data_key(request)))
+        return render(request, self.template_name, _readable(instrument, request_data_key(request)))

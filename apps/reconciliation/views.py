@@ -48,10 +48,6 @@ from .transfers import confirm_internal_transfer
 MATCH_PAGE_SIZE = 25
 
 
-def _data_key(request: HttpRequest) -> bytes:
-    return request_data_key(request)
-
-
 def _key_version(request: HttpRequest) -> int:
     """The version new envelopes are labelled with: the active key's."""
 
@@ -73,7 +69,7 @@ class MatchQueueView(LoginRequiredMixin, View):
         # pay for the whole queue to render a screen they can only read a page
         # of.
         page = Paginator(matches, MATCH_PAGE_SIZE).get_page(request.GET.get("page"))
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         rows = [
             {
                 "match": match,
@@ -99,7 +95,7 @@ class MatchDetailView(LoginRequiredMixin, View):
 
     def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
         match = get_owned_object_or_404(ReconciliationMatch, request.user, pk=pk)
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         candidates = [
             {
                 "label": label,
@@ -133,11 +129,11 @@ class MatchLinkView(LoginRequiredMixin, View):
         return render(
             request,
             "reconciliation/match_link.html",
-            {"form": ManualLinkForm(user=request.user, data_key=_data_key(request))},
+            {"form": ManualLinkForm(user=request.user, data_key=request_data_key(request))},
         )
 
     def post(self, request: HttpRequest) -> HttpResponse:
-        form = ManualLinkForm(request.POST, user=request.user, data_key=_data_key(request))
+        form = ManualLinkForm(request.POST, user=request.user, data_key=request_data_key(request))
         if not form.is_valid():
             return render(request, "reconciliation/match_link.html", {"form": form}, status=400)
         try:
@@ -146,7 +142,7 @@ class MatchLinkView(LoginRequiredMixin, View):
                 left_observation_id=form.cleaned_data["left_observation"].pk,
                 right_observation_id=form.cleaned_data["right_observation"].pk,
                 match_type=form.cleaned_data["match_type"],
-                data_key=_data_key(request),
+                data_key=request_data_key(request),
                 key_version=_key_version(request),
             )
         except ApplicationError as error:
@@ -168,7 +164,7 @@ class MatchActionView(LoginRequiredMixin, View):
                 unlink_match(
                     match.pk,
                     user=request.user,
-                    data_key=_data_key(request),
+                    data_key=request_data_key(request),
                     key_version=_key_version(request),
                 )
                 messages.success(request, "The match was unlinked and both rows can be reviewed.")
@@ -186,7 +182,7 @@ class MatchActionView(LoginRequiredMixin, View):
                 confirm_internal_transfer(
                     match.pk,
                     user=request.user,
-                    data_key=_data_key(request),
+                    data_key=request_data_key(request),
                     key_version=_key_version(request),
                 )
                 messages.success(request, "The transfer was recorded as one event.")
@@ -194,7 +190,7 @@ class MatchActionView(LoginRequiredMixin, View):
                 confirm_refund_match(
                     match.pk,
                     user=request.user,
-                    data_key=_data_key(request),
+                    data_key=request_data_key(request),
                     key_version=_key_version(request),
                 )
                 messages.success(request, "The refund was applied to its purchase category.")
@@ -212,7 +208,7 @@ class StatementListView(LoginRequiredMixin, View):
     """Each card statement against the purchases and payments recorded for it."""
 
     def get(self, request: HttpRequest) -> HttpResponse:
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         rows = [
             {
                 "summary": summary,

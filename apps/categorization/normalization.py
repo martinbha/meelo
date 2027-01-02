@@ -214,10 +214,3 @@ def rank_candidates(merchant: str, candidates: Iterable[str]) -> tuple[MerchantS
             key=lambda item: (-item.score, item.normalized),
         )
     )
-
-
-def best_candidate(merchant: str, candidates: Iterable[str]) -> MerchantSimilarity | None:
-    """The single strongest candidate, or nothing when none is worth showing."""
-
-    ranked = rank_candidates(merchant, candidates)
-    return ranked[0] if ranked else None

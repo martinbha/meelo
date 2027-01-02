@@ -20,7 +20,6 @@ from apps.categorization.models import Category, MerchantAlias
 from apps.categorization.normalization import (
     REVIEW_THRESHOLD,
     SIMILARITY_THRESHOLD,
-    best_candidate,
     display_merchant,
     merchant_blind_index,
     normalize_merchant,
@@ -220,7 +219,6 @@ def test_uncertain_matches_are_returned_rather_than_hidden() -> None:
 
 def test_matches_below_the_review_threshold_are_dropped() -> None:
     assert rank_candidates("스타벅스", ["홈플러스", "이마트"]) == ()
-    assert best_candidate("스타벅스", ["홈플러스"]) is None
 
 
 # ---------------------------------------------------------------------------

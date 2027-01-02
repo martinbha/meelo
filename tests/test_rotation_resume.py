@@ -16,10 +16,8 @@ start from the beginning.
 
 from __future__ import annotations
 
-import base64
 import os
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -29,7 +27,6 @@ from apps.core.blind_index import SearchKey
 from apps.core.crypto import envelope_key_version
 from apps.core.key_management import (
     get_user_data_key,
-    get_user_search_key,
     provision_user_data_key,
 )
 from apps.core.models import RotationCheckpoint
@@ -46,18 +43,7 @@ MERCHANT = "스타벅스 강남점"
 TRANSACTIONS = EncryptedModel(
     "transactions.CanonicalTransaction",
     ("amount_encrypted", "merchant_encrypted"),
-    (("merchant_blind_index", "merchant_encrypted", "merchant"),),
 )
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
 
 
 @pytest.fixture
@@ -65,16 +51,6 @@ def owner(master_key: bytes) -> Any:
     user = make_user(email="resume-owner@example.com")
     provision_user_data_key(user=user, actor=user, master_key=master_key)
     return user
-
-
-@pytest.fixture
-def data_key(owner: Any, master_key: bytes) -> bytes:
-    return get_user_data_key(user=owner, actor=owner, master_key=master_key)
-
-
-@pytest.fixture
-def search_key(owner: Any, master_key: bytes) -> SearchKey:
-    return get_user_search_key(user=owner, actor=owner, master_key=master_key)
 
 
 def add_rows(owner: Any, data_key: bytes, count: int) -> list[CanonicalTransaction]:
@@ -123,7 +99,6 @@ def test_a_completed_rotation_records_a_checkpoint(
         old_key=data_key,
         new_key=os.urandom(32),
         new_version=2,
-        search_key=search_key,
         batch_size=2,
     )
 
@@ -166,7 +141,6 @@ def test_an_interrupted_rotation_resumes_after_its_checkpoint(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key,
         batch_size=2,
     )
 
@@ -201,7 +175,6 @@ def test_resuming_is_still_correct_when_the_checkpoint_is_missing(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key,
     )
 
     # Everything is walked, because there is no checkpoint to start after.
@@ -315,7 +288,6 @@ def test_a_dry_run_at_the_module_level_reports_without_writing(
         old_key=data_key,
         new_key=os.urandom(32),
         new_version=2,
-        search_key=search_key,
         models=[TRANSACTIONS],
         dry_run=True,
     )
@@ -374,7 +346,6 @@ def test_an_interrupted_command_stays_readable_and_finishes_on_rerun(
             old_key=options["old_key"],
             new_key=options["new_key"],
             new_version=options["new_version"],
-            search_key=options["search_key"],
         )
         # Put half back, as if the walk had not reached them.
         for row in rows[:2]:
@@ -418,10 +389,9 @@ def test_a_value_labelled_with_the_wrong_version_is_still_moved(
         old_key=second,
         new_key=third,
         new_version=3,
-        search_key=search_key,
         keys_by_version={1: data_key, 2: second, 3: third},
     )
 
-    assert report.succeeded
+    assert not report.failures
     row.refresh_from_db()
     assert row.read_field("merchant_encrypted", key=third) == MERCHANT

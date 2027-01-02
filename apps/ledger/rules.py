@@ -149,3 +149,21 @@ def post_transaction_by_type(
         data_key=data_key,
         key_version=key_version,
     )
+
+
+def confirm_and_post(
+    transaction: CanonicalTransaction,
+    context: PostingRuleAccounts,
+    *,
+    data_key: bytes | None = None,
+    key_version: int = 1,
+) -> None:
+    """Confirm a transaction and post it, together or not at all.
+
+    Confirmed first because the ledger only accepts confirmed rows. Callers hold
+    a database transaction, so a posting that fails takes the confirmation back.
+    """
+
+    transaction.status = CanonicalTransaction.Status.CONFIRMED
+    transaction.save(update_fields=["status", "updated_at"])
+    post_transaction_by_type(transaction, context, data_key=data_key, key_version=key_version)

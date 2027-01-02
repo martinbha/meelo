@@ -13,6 +13,7 @@ from .contracts import (
     ParserSupport,
     ScreenshotParser,
 )
+from .institutions.base import InstitutionParser
 
 
 class ParserSelectionError(RuntimeError):
@@ -74,8 +75,39 @@ class ParserRegistry:
         self, document: DocumentMetadata, tokens: Sequence[NormalizedToken]
     ) -> ParserSelection:
         parser, support = self.select(document, tokens)
+        observations = self._observations(parser, support, document, tokens)
+        statement: ParsedStatement | None = None
+        card_payment: ParsedCardPayment | None = None
+        unbuilt = False
+        if support.detected_source_type == "credit_card_statement":
+            if isinstance(parser, InstitutionParser):
+                statement = parser.build_statement(document, observations)
+            unbuilt = statement is None
+        elif support.detected_source_type == "credit_card_payment":
+            if isinstance(parser, InstitutionParser):
+                card_payment = parser.build_card_payment(observations)
+            unbuilt = card_payment is None
+        if unbuilt:
+            # The screen could not be read as what it claims to be, so its rows
+            # come from the generic parser, which makes no such claim.
+            parser = self._generic
+            support = parser.supports(document, tokens)
+            observations = self._observations(parser, support, document, tokens)
+        elif statement is not None:
+            observations = statement.line_items
+        return ParserSelection(parser.metadata, support, observations, statement, card_payment)
+
+    @staticmethod
+    def _observations(
+        parser: ScreenshotParser,
+        support: ParserSupport,
+        document: DocumentMetadata,
+        tokens: Sequence[NormalizedToken],
+    ) -> tuple[ParsedObservation, ...]:
+        """The parser's rows, each stamped with who read it and how sure it was."""
+
         metadata = parser.metadata
-        observations = tuple(
+        return tuple(
             replace(
                 observation,
                 parser_name=metadata.name,
@@ -84,42 +116,3 @@ class ParserRegistry:
             )
             for observation in parser.parse(document, tokens)
         )
-        statement: ParsedStatement | None = None
-        if support.detected_source_type == "credit_card_statement":
-            builder = getattr(parser, "build_statement", None)
-            if callable(builder):
-                statement = builder(document, observations)
-            if statement is None:
-                parser = self._generic
-                metadata = parser.metadata
-                support = parser.supports(document, tokens)
-                observations = tuple(
-                    replace(
-                        observation,
-                        parser_name=metadata.name,
-                        parser_version=metadata.version,
-                        parser_support_score=support.score,
-                    )
-                    for observation in parser.parse(document, tokens)
-                )
-            else:
-                observations = statement.line_items
-        card_payment: ParsedCardPayment | None = None
-        if support.detected_source_type == "credit_card_payment":
-            builder = getattr(parser, "build_card_payment", None)
-            if callable(builder):
-                card_payment = builder(observations)
-            if card_payment is None:
-                parser = self._generic
-                metadata = parser.metadata
-                support = parser.supports(document, tokens)
-                observations = tuple(
-                    replace(
-                        observation,
-                        parser_name=metadata.name,
-                        parser_version=metadata.version,
-                        parser_support_score=support.score,
-                    )
-                    for observation in parser.parse(document, tokens)
-                )
-        return ParserSelection(metadata, support, observations, statement, card_payment)

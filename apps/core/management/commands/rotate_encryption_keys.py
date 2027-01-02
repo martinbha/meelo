@@ -36,16 +36,16 @@ from apps.core.audit import record_audit_event
 from apps.core.key_management import (
     KEY_SIZE,
     get_user_data_key,
-    get_user_search_key,
     load_master_key,
     wrap_data_key,
 )
+from apps.core.management.selection import selected_users
 from apps.core.rotation import (
     DEFAULT_BATCH_SIZE,
     rotate_user,
     verify_user,
 )
-from apps.users.models import User, UserDataKey
+from apps.users.models import UserDataKey
 
 
 class Command(BaseCommand):
@@ -79,14 +79,9 @@ class Command(BaseCommand):
         if options["batch_size"] < 1:
             raise CommandError("--batch-size must be at least 1.")
         master_key = load_master_key()
-        users = User.objects.all()
-        if options["email"]:
-            users = users.filter(email=options["email"])
-            if not users.exists():
-                raise CommandError(f"No user with email {options['email']!r}.")
 
         verification_failed = False
-        for user in users.order_by("pk"):
+        for user in selected_users(options["email"]):
             if options["verify_only"]:
                 verification_failed = (
                     not self._verify(user, master_key=master_key, batch_size=options["batch_size"])
@@ -150,7 +145,6 @@ class Command(BaseCommand):
             # under the current key would be a no-op even if it were.
             new_key=key,
             new_version=current.version,
-            search_key=get_user_search_key(user=user, actor=user, master_key=master_key),
             batch_size=batch_size,
             dry_run=True,
         )
@@ -267,14 +261,12 @@ class Command(BaseCommand):
             old_key=keys[source_version],
             new_key=keys[target_version],
             new_version=target_version,
-            search_key=get_user_search_key(user=user, actor=user, master_key=master_key),
             batch_size=batch_size,
             keys_by_version=keys,
         )
         self.stdout.write(
             f"{user.email}: v{source_version} -> v{target_version}, "
-            f"{report.fields_rewritten} value(s) across {report.rows_rewritten} row(s), "
-            f"{report.indexes_rebuilt} index(es) rebuilt."
+            f"{report.fields_rewritten} value(s) across {report.rows_rewritten} row(s)."
         )
         for failure in report.failures:
             self.stderr.write(f"  failed {failure}")

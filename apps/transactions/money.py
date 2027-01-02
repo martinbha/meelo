@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from apps.core.encrypted_fields import require_encryption_key
-from apps.core.value_objects import Currency, Money
+from apps.core.value_objects import Money
 from apps.ledger.posting import deserialize_money, serialize_money
 
 
@@ -56,9 +56,3 @@ def store_money(
         return encoded
     instance.encrypt_fields({field: encoded}, key=data_key, key_version=key_version)
     return str(getattr(instance, field))
-
-
-def money_from(amount_minor: int, currency: str) -> Money:
-    """Build a Money from integer minor units and a currency code."""
-
-    return Money(int(amount_minor), Currency(currency))

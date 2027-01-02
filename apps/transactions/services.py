@@ -105,10 +105,42 @@ def _categorize_undecided(
     transaction.category_source = decision.source
 
 
-#: The fields on a transaction that hold a value rather than a reference. All of
-#: them are encrypted together once the row has an identity, because the
-#: associated data binds each one to this record.
-VALUE_FIELDS = ("merchant_encrypted", "counterparty_encrypted", "notes_encrypted")
+def _write_values(
+    transaction: CanonicalTransaction,
+    *,
+    user: Any,
+    amount: Money,
+    merchant: str,
+    counterparty: str,
+    notes: str,
+    data_key: bytes | None,
+    blind_index_key: SearchKey | bytes | None,
+    key_version: int,
+) -> None:
+    """Encrypt, index, categorize, validate and save, in the order each needs.
+
+    Encryption comes after the row has an identity, because the associated data
+    binds each value to this record.
+    """
+
+    store_money(transaction, "amount_encrypted", amount, data_key=data_key, key_version=key_version)
+    values = {
+        "merchant_encrypted": merchant,
+        "counterparty_encrypted": counterparty,
+        "notes_encrypted": notes,
+    }
+    if data_key is not None:
+        transaction.encrypt_fields(values, key=data_key, key_version=key_version)
+    else:
+        require_encryption_key(data_key, field="transactions.CanonicalTransaction")
+        for field, value in values.items():
+            setattr(transaction, field, value)
+    _apply_blind_indexes(
+        transaction, merchant=merchant, counterparty=counterparty, blind_index_key=blind_index_key
+    )
+    _categorize_undecided(transaction, user=user, data_key=data_key)
+    validate_transaction_invariants(transaction, data_key=data_key)
+    transaction.save()
 
 
 @db_transaction.atomic
@@ -148,37 +180,17 @@ def create_manual_transaction(
         ),
         status=CanonicalTransaction.Status.DRAFT,
     )
-    store_money(
+    _write_values(
         transaction,
-        "amount_encrypted",
-        _amount(amount_minor, currency),
-        data_key=data_key,
-        key_version=key_version,
-    )
-    if data_key is not None:
-        transaction.encrypt_fields(
-            {
-                "merchant_encrypted": merchant,
-                "counterparty_encrypted": counterparty,
-                "notes_encrypted": notes,
-            },
-            key=data_key,
-            key_version=key_version,
-        )
-    else:
-        require_encryption_key(data_key, field="transactions.CanonicalTransaction")
-        transaction.merchant_encrypted = merchant
-        transaction.counterparty_encrypted = counterparty
-        transaction.notes_encrypted = notes
-    _apply_blind_indexes(
-        transaction,
+        user=user,
+        amount=_amount(amount_minor, currency),
         merchant=merchant,
         counterparty=counterparty,
+        notes=notes,
+        data_key=data_key,
         blind_index_key=blind_index_key,
+        key_version=key_version,
     )
-    _categorize_undecided(transaction, user=user, data_key=data_key)
-    validate_transaction_invariants(transaction, data_key=data_key)
-    transaction.save()
     record_audit_event(
         user=user,
         event_type="transaction_created",
@@ -232,37 +244,17 @@ def update_manual_transaction(
     if transaction.category_id != (category.pk if category is not None else None):
         transaction.category_source = CategorySource.MANUAL_OVERRIDE
     transaction.category = category
-    store_money(
+    _write_values(
         transaction,
-        "amount_encrypted",
-        _amount(amount_minor, currency),
-        data_key=data_key,
-        key_version=key_version,
-    )
-    if data_key is not None:
-        transaction.encrypt_fields(
-            {
-                "merchant_encrypted": merchant,
-                "counterparty_encrypted": counterparty,
-                "notes_encrypted": notes,
-            },
-            key=data_key,
-            key_version=key_version,
-        )
-    else:
-        require_encryption_key(data_key, field="transactions.CanonicalTransaction")
-        transaction.merchant_encrypted = merchant
-        transaction.counterparty_encrypted = counterparty
-        transaction.notes_encrypted = notes
-    _apply_blind_indexes(
-        transaction,
+        user=user,
+        amount=_amount(amount_minor, currency),
         merchant=merchant,
         counterparty=counterparty,
+        notes=notes,
+        data_key=data_key,
         blind_index_key=blind_index_key,
+        key_version=key_version,
     )
-    _categorize_undecided(transaction, user=user, data_key=data_key)
-    validate_transaction_invariants(transaction, data_key=data_key)
-    transaction.save()
     record_audit_event(
         user=user,
         event_type="transaction_corrected",

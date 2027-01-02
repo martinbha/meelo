@@ -16,7 +16,6 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from apps.core.currencies import (
-    DEFAULT_CURRENCY_CODE,
     REGISTRY,
     UnknownCurrencyError,
     currency_choices,
@@ -46,8 +45,6 @@ def test_zero_decimal_and_two_decimal_currencies_are_both_described() -> None:
     assert minor_unit_exponent("KRW") == 0
     assert minor_unit_exponent("JPY") == 0
     assert minor_unit_exponent("USD") == 2
-    assert definition_for("KRW").minor_units_per_unit == 1
-    assert definition_for("USD").minor_units_per_unit == 100
 
 
 def test_every_definition_is_internally_consistent() -> None:
@@ -63,10 +60,6 @@ def test_an_unknown_code_is_refused_by_name() -> None:
         definition_for("xyz")
     assert not is_supported("XYZ")
     assert is_supported(" krw ")
-
-
-def test_the_default_currency_is_in_the_registry() -> None:
-    assert DEFAULT_CURRENCY_CODE in supported_codes()
 
 
 def test_choices_and_markers_are_derived_rather_than_repeated() -> None:

@@ -8,8 +8,6 @@ under one, and a user without one cannot store anything at all.
 
 from __future__ import annotations
 
-import base64
-import os
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -22,16 +20,6 @@ from apps.core.models import AuditEvent
 from apps.users.models import User, UserDataKey
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
 
 
 @pytest.fixture

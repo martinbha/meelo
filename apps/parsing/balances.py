@@ -47,10 +47,6 @@ class BalanceValidation:
     def requires_review(self) -> bool:
         return self.status is BalanceStatus.INVALID
 
-    @property
-    def is_checked(self) -> bool:
-        return self.status is not BalanceStatus.UNAVAILABLE
-
 
 UNAVAILABLE = BalanceValidation(
     BalanceStatus.UNAVAILABLE,
@@ -143,9 +139,3 @@ def validate_balance_chain(rows: Sequence[BalanceRow]) -> tuple[BalanceValidatio
         if row.balance_after is not None:
             previous = row.balance_after
     return tuple(validations)
-
-
-def apply_confidence(base_confidence: float, validation: BalanceValidation) -> float:
-    """Adjust a field confidence by a validation result, clamped to [0, 1]."""
-
-    return max(0.0, min(1.0, base_confidence + validation.confidence_delta))

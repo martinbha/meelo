@@ -13,8 +13,6 @@ from apps.core.models import AuditEvent
 from apps.observations.models import ImportedObservation
 from apps.observations.reprocessing import (
     ReprocessError,
-    is_latest_run,
-    latest_run,
     request_reprocess,
 )
 from apps.observations.review import accept_observation
@@ -227,17 +225,6 @@ def test_reprocessing_never_deletes_confirmed_transactions(owner: Any) -> None:
     assert CanonicalTransaction.objects.filter(pk=canonical.pk).exists()
     assert row.canonical_transaction_id == canonical.pk
     assert row.review_status == ImportedObservation.ReviewStatus.ACCEPTED
-
-
-def test_the_latest_run_is_identifiable(owner: Any) -> None:
-    document = ready_document(owner)
-    first = make_ocr_run(owner, document)
-    second = make_ocr_run(owner, document, engine="fallback")
-
-    assert latest_run(document) is not None
-    assert latest_run(document).pk == second.pk  # type: ignore[union-attr]
-    assert is_latest_run(second) is True
-    assert is_latest_run(first) is False
 
 
 def test_concurrent_reruns_are_refused(owner: Any) -> None:

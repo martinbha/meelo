@@ -7,7 +7,7 @@ from apps.ocr.pipeline import OcrPipelineError, execute_document_ocr
 
 from .models import ProcessingJob, SourceDocument
 from .retry import is_retryable_error
-from .services import JobHandler, NonRetryableJobError, RetryableJobError, register_handler
+from .services import NonRetryableJobError, RetryableJobError, register_handler
 from .sources import (
     SourceUnavailableError,
     decrypted_source,
@@ -87,23 +87,15 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
         transition_document(
             document.pk, user=job.user, status=SourceDocument.Status.READY_FOR_REVIEW
         )
-    except (DocumentPipelineError, NonRetryableJobError) as exc:
-        failed = True
-        retrying = is_retryable_error(exc.code) and job.attempt_count < job.max_attempts
-        current = SourceDocument.objects.get(pk=document.pk)
-        if current.processing_status == SourceDocument.Status.DELETED:
-            return
-        if current.processing_status != SourceDocument.Status.FAILED:
-            transition_document(
-                document.pk,
-                user=job.user,
-                status=SourceDocument.Status.FAILED,
-                error_code=exc.code,
-                error_message=str(exc),
-            )
-        raise
     except Exception as exc:
         failed = True
+        code = (
+            exc.code
+            if isinstance(exc, DocumentPipelineError | NonRetryableJobError)
+            else "UNHANDLED_ERROR"
+        )
+        # The same rule the job applies, or a retry would find its original gone.
+        retrying = is_retryable_error(code) and job.attempt_count < job.max_attempts
         current = SourceDocument.objects.get(pk=document.pk)
         if current.processing_status == SourceDocument.Status.DELETED:
             return
@@ -112,7 +104,7 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
                 document.pk,
                 user=job.user,
                 status=SourceDocument.Status.FAILED,
-                error_code="UNHANDLED_ERROR",
+                error_code=code,
                 error_message=str(exc),
             )
         raise
@@ -126,7 +118,3 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
         )
         if not retrying and (abandoned or expired):
             discard_source(document)
-
-
-# Keep a named handler type available to integration checks that inspect the registry.
-PROCESS_DOCUMENT_HANDLER: JobHandler = process_document_job

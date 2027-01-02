@@ -106,20 +106,3 @@ def decode_money(payload: str) -> Money:
         return Money(int(minor), Currency(currency))
     except (TypeError, ValueError, InvalidMoneyError) as exc:
         raise MalformedPayloadError("Amounts must be encoded as minor_units:CURRENCY.") from exc
-
-
-def money_from_minor(amount_minor: Any, currency: str) -> Money:
-    """Build an amount from minor units, refusing anything that is not an integer.
-
-    A float is refused rather than rounded. ``0.1 + 0.2`` is not ``0.3``, and a
-    total built from values that were each nearly right is wrong by an amount
-    nobody can account for — which is exactly the kind of error a personal
-    finance system exists to not make (specification 15.1).
-
-    ``bool`` is refused too: it is an ``int`` as far as Python is concerned, and
-    ``Money(True, "KRW")`` is not an amount anybody meant to write.
-    """
-
-    if isinstance(amount_minor, bool) or not isinstance(amount_minor, int):
-        raise MalformedPayloadError("Amounts must be a whole number of minor units, never a float.")
-    return Money(amount_minor, Currency(currency))

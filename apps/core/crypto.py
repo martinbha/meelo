@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import os
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -146,38 +145,6 @@ def encrypt_model_field(
         context=model_field_context(instance, field, user_id=user_id),
         key_version=key_version,
     )
-
-
-def encrypt_model_fields(
-    instance: Any,
-    values: Mapping[str, str],
-    *,
-    key: bytes,
-    key_version: int,
-    user_id: Any = None,
-) -> None:
-    """Encrypt several fields onto an instance in place.
-
-    Called after the instance has an identity, because the associated data binds
-    each value to its record: a ciphertext moved to another row, or another
-    field, or another user, fails to open rather than decrypting into the wrong
-    place. An empty value is left alone — encrypting "" would store a ciphertext
-    where the absence of a value is the value.
-    """
-
-    for field, plaintext in values.items():
-        if not plaintext:
-            continue
-        setattr(
-            instance,
-            field,
-            encrypt_value(
-                plaintext,
-                key=key,
-                context=model_field_context(instance, field, user_id=user_id),
-                key_version=key_version,
-            ),
-        )
 
 
 def decrypt_model_field(instance: Any, field: str, *, key: bytes, user_id: Any = None) -> str:

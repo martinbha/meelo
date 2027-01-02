@@ -65,26 +65,6 @@ def persist_tokens(
     return OcrToken.objects.bulk_create(records)
 
 
-def serialize_token_for_review(*, token: OcrToken, user: Any, data_key: bytes) -> dict[str, Any]:
-    if token.user_id != user.pk:
-        raise ValueError("The OCR token does not belong to the requesting user.")
-    return {
-        "id": str(token.pk),
-        "text": token.decrypt_field("text_encrypted", key=data_key),
-        "normalized_text": token.decrypt_field("normalized_text_encrypted", key=data_key),
-        "confidence": token.confidence,
-        "bounds": {
-            "left": token.left,
-            "top": token.top,
-            "right": token.right,
-            "bottom": token.bottom,
-        },
-        "line": token.line_number,
-        "word": token.word_number,
-        "sequence": token.sequence,
-    }
-
-
 @transaction.atomic
 def record_successful_run(
     *,

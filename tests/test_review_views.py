@@ -1,7 +1,5 @@
-import os
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -30,19 +28,6 @@ PNG = bytes.fromhex(
     "890000000a49444154789c6360000002000100ffff03000006000557bfabd400"
     "00000049454e44ae426082"
 )
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    import base64
-
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    settings.DOCUMENT_TMP_ROOT = str(tmp_path / "documents")
-    return key
 
 
 @pytest.fixture

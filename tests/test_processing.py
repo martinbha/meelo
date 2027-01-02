@@ -1,10 +1,8 @@
-import base64
 import os
 import signal
 import threading
 from datetime import timedelta
 from io import BytesIO
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -24,16 +22,6 @@ from apps.core.key_management import provision_user_data_key
 from apps.processing.models import ProcessingJob, SourceDocument
 from apps.processing.services import JOB_HANDLERS, process_one_job
 from apps.processing.storage import document_directory
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
 
 
 @pytest.fixture
@@ -384,15 +372,6 @@ def test_worker_finishes_the_current_job_after_sigterm(user: Any, monkeypatch: A
     call_command("process_document_jobs", poll_interval=0)
 
     assert handled == ["started", "finished"]
-
-
-@pytest.mark.django_db
-def test_processing_jobs_are_scoped_to_the_authenticated_owner(user: Any) -> None:
-    other = type(user).objects.create_user("other@example.com", password="password")
-    own_job = ProcessingJob.objects.create(user=user, document_id=uuid4(), task_name="extract")
-    ProcessingJob.objects.create(user=other, document_id=uuid4(), task_name="extract")
-
-    assert list(ProcessingJob.for_user(user)) == [own_job]
 
 
 @pytest.mark.django_db

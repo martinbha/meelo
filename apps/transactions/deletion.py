@@ -30,8 +30,7 @@ from django.utils import timezone
 
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, InvalidRequestError
-from apps.ledger.models import LedgerEntry
-from apps.ledger.posting import reverse_transaction_postings, transaction_net_minor
+from apps.ledger.posting import reverse_transaction_postings
 
 from .lifecycle import transition_transaction_status
 from .models import CanonicalTransaction
@@ -107,7 +106,7 @@ def delete_transaction(
 
     from apps.observations.models import ImportedObservation
     from apps.reconciliation.models import ReconciliationMatch
-    from apps.reconciliation.services import lock_related_matches
+    from apps.reconciliation.services import lock_related_matches, resolve_match
 
     linked_observation_ids = list(
         ImportedObservation.objects.filter(canonical_transaction_id=transaction_id, user_id=user.pk)
@@ -161,10 +160,7 @@ def delete_transaction(
             or not linked_ids.intersection((match.left_observation_id, match.right_observation_id))
         ):
             continue
-        match.status = ReconciliationMatch.Status.REJECTED
-        match.reviewed_by = user
-        match.reviewed_at = timezone.now()
-        match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+        resolve_match(match, ReconciliationMatch.Status.REJECTED, user=user)
         record_audit_event(
             user=user,
             event_type="reconciliation_match_unlinked",
@@ -195,13 +191,3 @@ def delete_transaction(
         reversal_entry_count=len(reversals),
         released_observation_count=released,
     )
-
-
-def is_ledger_balanced_after_deletion(
-    transaction: CanonicalTransaction, *, data_key: bytes | None = None
-) -> bool:
-    """Whether this transaction's entries now cancel out completely."""
-
-    if not LedgerEntry.objects.filter(transaction=transaction).exists():
-        return True
-    return transaction_net_minor(transaction, data_key=data_key) == 0

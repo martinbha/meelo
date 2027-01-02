@@ -111,12 +111,6 @@ def is_neutral(transaction_type: str) -> bool:
     return transaction_type in NEUTRAL_TYPES
 
 
-def is_opening_balance(transaction_type: str) -> bool:
-    """Whether this type records where an account started rather than an event."""
-
-    return transaction_type in OPENING_TYPES
-
-
 def is_settlement(transaction_type: str) -> bool:
     """Whether this type pays down a balance rather than buying anything."""
 

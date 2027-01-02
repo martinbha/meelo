@@ -82,21 +82,6 @@ def require_encryption_key(data_key: bytes | None, *, field: str) -> None:
         raise PlaintextWriteError(f"{field!r} is an encrypted column and no key was supplied.")
 
 
-def encrypted_column_names(model: type[models.Model]) -> tuple[str, ...]:
-    """Every ``*_encrypted`` column on a model, read from the schema.
-
-    Derived rather than declared, so the completeness check has something
-    independent to compare the declaration against. A list checked against
-    itself checks nothing.
-    """
-
-    return tuple(
-        field.attname
-        for field in model._meta.concrete_fields
-        if field.attname.endswith("_encrypted")
-    )
-
-
 class EncryptedFieldsMixin(models.Model):
     """Shared read and write path for a model's encrypted columns."""
 
@@ -246,13 +231,6 @@ class EncryptedFieldsMixin(models.Model):
         if not payload:
             return default
         return decode_json(payload, expected=expected)
-
-    def encrypt_money_field(
-        self, field: str, amount: Any, *, key: bytes, key_version: int = 1
-    ) -> None:
-        from .encrypted_values import encode_money
-
-        self.encrypt_fields({field: encode_money(amount)}, key=key, key_version=key_version)
 
     def read_money_field(self, field: str, *, key: bytes | None = None) -> Any:
         from .encrypted_values import decode_money

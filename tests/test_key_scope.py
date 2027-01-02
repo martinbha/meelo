@@ -11,40 +11,27 @@ own bookkeeping:
 from __future__ import annotations
 
 import base64
-import os
-from pathlib import Path
 from typing import Any
 
 import pytest
-from django.test import Client
+from django.test import Client, RequestFactory
 from django.urls import reverse
 
 from apps.core import key_management
-from apps.core.key_management import provision_user_data_key
+from apps.core.key_management import get_user_data_key, provision_user_data_key
 from apps.core.key_scope import (
     KeyScopeError,
     clear_scope,
     current_scope,
-    data_key_scope,
     request_data_key,
-    resolve_data_key,
+    worker_data_key_scope,
 )
 from apps.core.models import AuditEvent
-from tests.factories import make_account, make_transaction, make_user
+from tests.factories import make_account, make_document, make_transaction, make_user
 
 pytestmark = pytest.mark.django_db
 
 PASSWORD = "scope-password"
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
 
 
 @pytest.fixture
@@ -80,29 +67,6 @@ def unwrap_count(monkeypatch: Any) -> list[int]:
 # ----------------------------------------------------------------------
 # Once per scope
 # ----------------------------------------------------------------------
-
-
-def test_a_scope_unwraps_once_however_many_times_it_is_asked(
-    owner: Any, master_key: bytes, monkeypatch: Any
-) -> None:
-    calls = unwrap_count(monkeypatch)
-
-    with data_key_scope(user=owner, actor=owner, master_key=master_key) as scope:
-        keys = [resolve_data_key(user=owner, actor=owner) for _ in range(40)]
-
-    assert calls[0] == 1
-    assert all(key == scope.data_key for key in keys)
-
-
-def test_a_scope_audits_once_rather_than_once_per_field(owner: Any, master_key: bytes) -> None:
-    """Forty accesses per page turn the log into noise that hides the real one."""
-
-    with data_key_scope(user=owner, actor=owner, master_key=master_key):
-        for _ in range(40):
-            resolve_data_key(user=owner, actor=owner)
-
-    accesses = AuditEvent.objects.filter(user=owner, event_type="encryption_key_accessed")
-    assert accesses.count() == 1
 
 
 def test_a_page_that_decrypts_many_fields_unwraps_once(
@@ -143,8 +107,6 @@ def test_repeated_resolution_inside_one_request_unwraps_once(
 ) -> None:
     """What a view, its services, and its template helpers all do in turn."""
 
-    from django.test import RequestFactory
-
     calls = unwrap_count(monkeypatch)
     request = RequestFactory().get("/accounts/")
     request.user = owner
@@ -160,19 +122,13 @@ def test_repeated_resolution_inside_one_request_unwraps_once(
 # ----------------------------------------------------------------------
 
 
-def test_the_key_is_gone_when_the_scope_closes(owner: Any, master_key: bytes) -> None:
-    with data_key_scope(user=owner, actor=owner, master_key=master_key):
-        assert current_scope() is not None
-
-    assert current_scope() is None
-
-
 def test_the_key_is_gone_even_when_the_scope_body_raises(owner: Any, master_key: bytes) -> None:
     """A leftover key would be readable by whatever this thread serves next."""
 
+    document = make_document(owner)
     with (
         pytest.raises(RuntimeError),
-        data_key_scope(user=owner, actor=owner, master_key=master_key),
+        worker_data_key_scope(document=document, master_key=master_key),
     ):
         raise RuntimeError("the view exploded")
 
@@ -204,8 +160,6 @@ def test_a_failing_request_leaves_no_key_behind(owner: Any, settings: Any) -> No
 def test_a_worker_job_leaves_no_key_behind(owner: Any) -> None:
     from apps.processing.services import process_one_job
 
-    with data_key_scope(user=owner, actor=owner, origin="job"):
-        pass
     assert process_one_job() is False
     assert current_scope() is None
 
@@ -220,22 +174,12 @@ def test_a_scope_refuses_to_answer_for_another_user(owner: Any, master_key: byte
     provision_user_data_key(user=stranger, actor=stranger, master_key=master_key)
 
     with (
-        data_key_scope(user=owner, actor=owner, master_key=master_key),
+        worker_data_key_scope(document=make_document(owner), master_key=master_key),
         pytest.raises(KeyScopeError),
     ):
-        resolve_data_key(user=stranger, actor=stranger)
-
-
-def test_nesting_a_scope_for_another_user_is_refused(owner: Any, master_key: bytes) -> None:
-    stranger = make_user(email="scope-nested@example.com", password=PASSWORD)
-    provision_user_data_key(user=stranger, actor=stranger, master_key=master_key)
-
-    with (
-        data_key_scope(user=owner, actor=owner, master_key=master_key),
-        pytest.raises(KeyScopeError),
-        data_key_scope(user=stranger, actor=stranger, master_key=master_key),
-    ):
-        pass
+        request = RequestFactory().get("/accounts/")
+        request.user = stranger
+        request_data_key(request)
 
 
 def test_nesting_a_scope_for_the_same_user_reuses_it(
@@ -244,23 +188,15 @@ def test_nesting_a_scope_for_the_same_user_reuses_it(
     """A service that opens one defensively must not double the audit trail."""
 
     calls = unwrap_count(monkeypatch)
+    document = make_document(owner)
 
-    with data_key_scope(user=owner, actor=owner, master_key=master_key) as outer:  # noqa: SIM117
-        with data_key_scope(user=owner, actor=owner, master_key=master_key) as inner:
+    with worker_data_key_scope(document=document, master_key=master_key) as outer:  # noqa: SIM117
+        with worker_data_key_scope(document=document, master_key=master_key) as inner:
             assert inner is outer
         # And the inner exit does not close the outer scope.
         assert current_scope() is outer
 
     assert calls[0] == 1
-
-
-def test_without_a_scope_the_resolver_still_answers(owner: Any, master_key: bytes) -> None:
-    """A management command that never opened one pays the unwrap and works."""
-
-    key = resolve_data_key(user=owner, actor=owner, master_key=master_key)
-
-    assert len(key) == 32
-    assert current_scope() is None
 
 
 # ----------------------------------------------------------------------
@@ -273,7 +209,7 @@ def test_the_key_never_reaches_the_session_or_the_response(owner: Any, master_ke
 
     client = Client()
     client.force_login(owner)
-    data_key = resolve_data_key(user=owner, actor=owner, master_key=master_key)
+    data_key = get_user_data_key(user=owner, actor=owner, master_key=master_key)
     clear_scope()
 
     response = client.get(reverse("financial-account-list"))

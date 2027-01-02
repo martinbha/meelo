@@ -102,7 +102,7 @@ def test_incompatible_manual_card_returns_validation_error_without_creating_hist
         name_encrypted="Synthetic card",
         name_blind_index="synthetic-card",
     )
-    monkeypatch.setattr("apps.transactions.views._data_key", lambda request: b"d" * 32)
+    monkeypatch.setattr("apps.transactions.views.request_data_key", lambda request: b"d" * 32)
     monkeypatch.setattr("apps.transactions.views.request_search_key", lambda request: b"s" * 32)
     client.force_login(owner)
 

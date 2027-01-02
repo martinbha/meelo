@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from apps.core.crypto import is_encrypted_value
 from apps.core.key_management import get_user_data_key, load_master_key
-from apps.core.rotation import ENCRYPTED_MODELS, rotate_user
+from apps.core.rotation import encrypted_models, rotate_user
 from apps.observations.models import ImportedObservation
 from apps.observations.review import accept_observation, merge_observations, reject_observation
 from apps.ocr.pipeline import OcrPipelineError
@@ -191,6 +191,23 @@ def test_a_permanent_failure_keeps_only_a_chosen_period(
     assert source_available(document) is kept
 
 
+def test_an_unexpected_failure_keeps_the_original_for_its_retry(
+    owner: Any, client: Any, monkeypatch: Any, settings: Any
+) -> None:
+    document = upload(client)
+
+    process(monkeypatch, settings, error=RuntimeError("engine fell over"))
+
+    job = ProcessingJob.objects.get()
+    assert (job.status, job.last_error_code) == (ProcessingJob.Status.QUEUED, "UNHANDLED_ERROR")
+    assert source_available(document)
+
+    ProcessingJob.objects.update(available_at=timezone.now())
+    process(monkeypatch, settings)
+    document.refresh_from_db()
+    assert document.processing_status == SourceDocument.Status.READY_FOR_REVIEW
+
+
 def test_a_missing_original_is_refused_then_restored_without_new_rows(
     owner: Any, client: Any, monkeypatch: Any, settings: Any
 ) -> None:
@@ -244,13 +261,12 @@ def test_deleting_the_upload_deletes_the_original(owner: Any, client: Any) -> No
 def test_key_rotation_moves_the_original(owner: Any, client: Any) -> None:
     document = upload(client)
     new_key = b"n" * 32
-    spec = next(item for item in ENCRYPTED_MODELS if item.label == "processing.RetainedSource")
+    spec = next(item for item in encrypted_models() if item.label == "processing.RetainedSource")
     report = rotate_user(
         user=owner,
         old_key=key_of(owner),
         new_key=new_key,
         new_version=2,
-        search_key=b"s" * 32,  # type: ignore[arg-type]
         models=[spec],
     )
     assert report.rows_rewritten == 1

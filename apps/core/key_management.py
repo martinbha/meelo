@@ -185,6 +185,21 @@ def provision_user_data_key(*, user: Any, actor: Any, master_key: bytes) -> User
 SEARCH_KEY_MODEL = "users.usersearchkey"
 
 
+def _create_search_key(user: Any, *, version: int, master_key: bytes) -> UserSearchKey:
+    search_key = derive_search_key(master_key=master_key, user_id=user.pk, version=version)
+    return UserSearchKey.objects.create(
+        user=user,
+        version=version,
+        wrapped_key=wrap_data_key(
+            search_key,
+            master_key=master_key,
+            user_id=user.pk,
+            version=version,
+            model=SEARCH_KEY_MODEL,
+        ),
+    )
+
+
 @transaction.atomic
 def provision_user_search_key(*, user: Any, actor: Any, master_key: bytes) -> UserSearchKey:
     """Give a user their blind-index key, once.
@@ -202,18 +217,7 @@ def provision_user_search_key(*, user: Any, actor: Any, master_key: bytes) -> Us
     if existing is not None:
         return existing
     version = 1
-    search_key = derive_search_key(master_key=master_key, user_id=locked_user.pk, version=version)
-    record = UserSearchKey.objects.create(
-        user=locked_user,
-        version=version,
-        wrapped_key=wrap_data_key(
-            search_key,
-            master_key=master_key,
-            user_id=locked_user.pk,
-            version=version,
-            model=SEARCH_KEY_MODEL,
-        ),
-    )
+    record = _create_search_key(locked_user, version=version, master_key=master_key)
     record_audit_event(
         user=locked_user,
         event_type="search_key_provisioned",
@@ -241,6 +245,13 @@ def unwrap_search_key(record: UserSearchKey, *, master_key: bytes) -> bytes:
     )
 
 
+def _active_search_key(user: Any, *, master_key: bytes) -> SearchKey:
+    record = UserSearchKey.objects.filter(user=user, is_active=True).first()
+    if record is None:
+        raise InvalidRequestError("No active search key exists for this user.")
+    return SearchKey(record.version, unwrap_search_key(record, master_key=master_key))
+
+
 @transaction.atomic
 def get_user_search_key(*, user: Any, actor: Any, master_key: bytes) -> SearchKey:
     """The active search key for one user, for an actor entitled to it.
@@ -250,10 +261,7 @@ def get_user_search_key(*, user: Any, actor: Any, master_key: bytes) -> SearchKe
     """
 
     _assert_owner(user=user, actor=actor, action="access")
-    record = UserSearchKey.objects.filter(user=user, is_active=True).first()
-    if record is None:
-        raise InvalidRequestError("No active search key exists for this user.")
-    return SearchKey(record.version, unwrap_search_key(record, master_key=master_key))
+    return _active_search_key(user, master_key=master_key)
 
 
 def get_user_search_keys(*, user: Any, master_key: bytes) -> dict[int, SearchKey]:
@@ -285,21 +293,10 @@ def provision_next_search_key(*, user: Any, actor: Any, master_key: bytes) -> Us
     locked_user = type(user).objects.select_for_update().get(pk=user.pk)
     current = UserSearchKey.objects.filter(user=locked_user).order_by("-version").first()
     version = (current.version if current else 0) + 1
-    search_key = derive_search_key(master_key=master_key, user_id=locked_user.pk, version=version)
     UserSearchKey.objects.filter(user=locked_user, is_active=True).update(
         is_active=False, retired_at=timezone.now()
     )
-    record = UserSearchKey.objects.create(
-        user=locked_user,
-        version=version,
-        wrapped_key=wrap_data_key(
-            search_key,
-            master_key=master_key,
-            user_id=locked_user.pk,
-            version=version,
-            model=SEARCH_KEY_MODEL,
-        ),
-    )
+    record = _create_search_key(locked_user, version=version, master_key=master_key)
     record_audit_event(
         user=locked_user,
         event_type="search_key_rotated",
@@ -328,10 +325,16 @@ def get_worker_search_key(*, document: Any, master_key: bytes) -> SearchKey:
     owner = document.user
     if not owner.is_active:
         raise ForbiddenError("The document owner's account is not active.")
-    record = UserSearchKey.objects.filter(user=owner, is_active=True).first()
-    if record is None:
-        raise InvalidRequestError("No active search key exists for this user.")
-    return SearchKey(record.version, unwrap_search_key(record, master_key=master_key))
+    return _active_search_key(owner, master_key=master_key)
+
+
+def _open_data_key(record: UserDataKey, *, master_key: bytes) -> bytes:
+    return unwrap_data_key(
+        record.wrapped_key,
+        master_key=master_key,
+        user_id=record.user_id,
+        version=record.version,
+    )
 
 
 @transaction.atomic
@@ -365,12 +368,7 @@ def get_worker_data_key(*, document: Any, master_key: bytes) -> bytes:
     key_record = UserDataKey.objects.filter(user=owner, is_active=True).first()
     if key_record is None:
         raise InvalidRequestError("No active data key exists for this user.")
-    data_key = unwrap_data_key(
-        key_record.wrapped_key,
-        master_key=master_key,
-        user_id=owner.pk,
-        version=key_record.version,
-    )
+    data_key = _open_data_key(key_record, master_key=master_key)
     record_audit_event(
         user=owner,
         event_type="worker_key_accessed",
@@ -399,12 +397,7 @@ def get_user_data_key(
         key_record = UserDataKey.objects.filter(user=user, version=version).first()
     if key_record is None:
         raise InvalidRequestError("No active data key exists for this user.")
-    data_key = unwrap_data_key(
-        key_record.wrapped_key,
-        master_key=master_key,
-        user_id=user.pk,
-        version=key_record.version,
-    )
+    data_key = _open_data_key(key_record, master_key=master_key)
     record_audit_event(
         user=user,
         event_type="encryption_key_accessed",

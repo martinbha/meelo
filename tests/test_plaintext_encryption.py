@@ -15,10 +15,7 @@ An off switch nothing tests is an off switch that turns out to have been on.
 
 from __future__ import annotations
 
-import base64
-import os
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -31,12 +28,11 @@ from apps.core.encrypted_fields import (
     PlaintextWriteError,
     encryption_required,
 )
-from apps.core.key_management import get_user_data_key, provision_user_data_key
+from apps.core.key_management import provision_user_data_key
 from apps.core.management.commands.encrypt_plaintext_fields import (
-    SealableModel,
     seal_user,
-    sealable_models,
 )
+from apps.core.rotation import encrypted_models
 from apps.core.value_objects import Money
 from apps.ledger.models import LedgerEntry
 from apps.ledger.posting import Posting, post_balanced_transaction
@@ -52,7 +48,9 @@ pytestmark = pytest.mark.django_db
 #: says. A whole-user run also seals the account's own name and institution, and
 #: an assertion that quietly included those would break the next time a fixture
 #: gained a field.
-ONLY_TRANSACTIONS = [SealableModel("transactions.CanonicalTransaction")]
+ONLY_TRANSACTIONS = [
+    spec for spec in encrypted_models() if spec.label == "transactions.CanonicalTransaction"
+]
 
 MERCHANT = "스타벅스 강남점"
 COUNTERPARTY = "김대성"
@@ -60,25 +58,10 @@ NOTE = "a private note"
 
 
 @pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
-
-
-@pytest.fixture
 def owner(master_key: bytes) -> Any:
     user = make_user(email="sealing-owner@example.com")
     provision_user_data_key(user=user, actor=user, master_key=master_key)
     return user
-
-
-@pytest.fixture
-def data_key(owner: Any, master_key: bytes) -> bytes:
-    return get_user_data_key(user=owner, actor=owner, master_key=master_key)
 
 
 @pytest.fixture
@@ -323,10 +306,10 @@ def test_every_model_with_encrypted_columns_is_sealable() -> None:
         and model.encrypted_fields
     }
 
-    assert {spec.label for spec in sealable_models()} == declared
+    assert {spec.label for spec in encrypted_models()} == declared
 
 
 def test_a_record_with_no_owner_column_is_reached_through_its_parent() -> None:
-    entry = next(spec for spec in sealable_models() if spec.label == "ledger.LedgerEntry")
+    entry = next(spec for spec in encrypted_models() if spec.label == "ledger.LedgerEntry")
 
     assert entry.owner_filter == "transaction__user_id"

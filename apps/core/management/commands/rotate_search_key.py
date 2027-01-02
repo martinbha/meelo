@@ -28,7 +28,7 @@ one another.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,28 +45,11 @@ from apps.core.key_management import (
     provision_next_search_key,
 )
 from apps.core.management.commands.backfill_blind_indexes import INDEXED_MODELS, IndexedModel
-from apps.core.rotation import _record_progress, resume_point
+from apps.core.management.selection import selected_users
+from apps.core.rotation import batches, record_progress, resume_point
 from apps.users.models import User, UserSearchKey
 
 SEARCH_KIND = "search"
-
-
-def index_candidates(
-    build: Any, value: str, *, user_id: Any, keys: Mapping[int, SearchKey | bytes]
-) -> tuple[str, ...]:
-    """One token per live search key version, for a lookup to match any of.
-
-    During a rotation this returns two. Outside one it returns a single token
-    and the query is exactly what it always was, so the transition costs nothing
-    once it is over.
-    """
-
-    tokens = []
-    for version in sorted(keys, reverse=True):
-        token = build(value, user_id=user_id, key=keys[version])
-        if token:
-            tokens.append(token)
-    return tuple(dict.fromkeys(tokens))
 
 
 def any_version(column: str, tokens: Sequence[str]) -> Q:
@@ -111,14 +94,7 @@ def reindex_user(
             )
             if cursor:
                 queryset = queryset.filter(pk__gt=cursor)
-        last_pk: Any = None
-        while True:
-            page = queryset.order_by("pk")
-            if last_pk is not None:
-                page = page.filter(pk__gt=last_pk)
-            batch = list(page[:batch_size])
-            if not batch:
-                break
+        for batch in batches(queryset, batch_size):
             with db_transaction.atomic():
                 for record in batch:
                     report.rows_examined += 1
@@ -141,7 +117,7 @@ def reindex_user(
                         model.objects.filter(pk=record.pk).update(**updates)
                     report.tokens_rebuilt += len(updates)
                 if not dry_run:
-                    _record_progress(
+                    record_progress(
                         user=user,
                         new_version=key_version,
                         label=spec.label,
@@ -150,9 +126,8 @@ def reindex_user(
                         complete=False,
                         kind=SEARCH_KIND,
                     )
-            last_pk = batch[-1].pk
         if not dry_run:
-            _record_progress(
+            record_progress(
                 user=user,
                 new_version=key_version,
                 label=spec.label,
@@ -198,13 +173,8 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         master_key = load_master_key()
         batch_size = max(int(options["batch_size"]), 1)
-        users = User.objects.all().order_by("email")
-        if options["email"]:
-            users = users.filter(email=str(options["email"]).strip().lower())
-            if not users.exists():
-                raise CommandError(f"No user exists for {options['email']}.")
 
-        for user in users:
+        for user in selected_users(options["email"]):
             self._rotate(
                 user,
                 master_key=master_key,

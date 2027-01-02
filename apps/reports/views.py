@@ -8,8 +8,10 @@ expensive to leak, which settles the trade (specification 22.5).
 
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 from datetime import MINYEAR, date
 from typing import Any
+from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -84,8 +86,9 @@ def _owned_id(request: HttpRequest, model: Any, parameter: str) -> Any:
     it would render an empty page implying they had spent nothing.
     """
 
-    requested = request.GET.get(parameter)
-    if not requested:
+    try:
+        requested = UUID(request.GET.get(parameter, ""))
+    except ValueError:
         return None
     return (
         owned_queryset(model, request.user)
@@ -96,11 +99,29 @@ def _owned_id(request: HttpRequest, model: Any, parameter: str) -> Any:
 
 
 @method_decorator(never_cache, name="dispatch")
-class SpendingReportView(LoginRequiredMixin, View):
-    """Spending by category and by merchant, for one period."""
+class PrivateView(LoginRequiredMixin, View):
+    """A page of decrypted figures: signed-in only, and never cached."""
 
-    grouping = "category"
-    template_name = "reports/spending_report.html"
+
+@dataclass(frozen=True, slots=True)
+class Period:
+    """What the page was asked to report on."""
+
+    year: int
+    month: int
+    start: date
+    end: date
+    currency: str
+
+    @property
+    def is_whole_month(self) -> bool:
+        return (self.start, self.end) == month_bounds(self.year, self.month)
+
+
+class PeriodReportView(PrivateView):
+    """One report over one month or date range, in one currency."""
+
+    template_name = ""
 
     def get(self, request: HttpRequest) -> HttpResponse:
         year, month = _month(request)
@@ -108,21 +129,35 @@ class SpendingReportView(LoginRequiredMixin, View):
         currency = normalize_code(request.GET.get("currency") or DEFAULT_CURRENCY)
         if not is_supported(currency):
             return render_error_page(request, status=400)
-        data_key = request_data_key(request)
+        period = Period(year, month, start, end, currency)
+        context = self.report(request, period, request_data_key(request))
+        return render(request, self.template_name, {**asdict(period), **context})
+
+    def report(self, request: HttpRequest, period: Period, data_key: bytes) -> dict[str, Any]:
+        raise NotImplementedError
+
+
+class SpendingReportView(PeriodReportView):
+    """Spending by category and by merchant, for one period."""
+
+    grouping = "category"
+    template_name = "reports/spending_report.html"
+
+    def report(self, request: HttpRequest, period: Period, data_key: bytes) -> dict[str, Any]:
         category_id = _owned_id(request, Category, "category")
         build = category_breakdown if self.grouping == "category" else merchant_breakdown
         breakdown = build(
             request.user,
-            start=start,
-            end=end,
-            currency=currency,
+            start=period.start,
+            end=period.end,
+            currency=period.currency,
             data_key=data_key,
             category_id=category_id,
         )
         month_totals = monthly_spending(
-            request.user, year=year, month=month, data_key=data_key
-        ).totals(currency)
-        whole_month = (start, end) == month_bounds(year, month) and category_id is None
+            request.user, year=period.year, month=period.month, data_key=data_key
+        ).totals(period.currency)
+        whole_month = period.is_whole_month and category_id is None
         category_options = [
             {
                 "id": category.pk,
@@ -130,30 +165,21 @@ class SpendingReportView(LoginRequiredMixin, View):
             }
             for category in owned_queryset(Category, request.user).select_related("parent")
         ]
-        return render(
-            request,
-            self.template_name,
-            {
-                "grouping": self.grouping,
-                "breakdown": breakdown,
-                "month_totals": month_totals,
-                # Only meaningful when the page shows the whole month unfiltered;
-                # a narrowed range is *expected* to differ from the month.
-                "reconciles": reconciles(breakdown, month_totals) if whole_month else None,
-                "year": year,
-                "month": month,
-                "start": start,
-                "end": end,
-                "currency": currency,
-                "selected_category": category_id,
-                "category_options": category_options,
-                "tree": (
-                    category_tree(request.user, breakdown, data_key=data_key)
-                    if self.grouping == "category"
-                    else ()
-                ),
-            },
-        )
+        return {
+            "grouping": self.grouping,
+            "breakdown": breakdown,
+            "month_totals": month_totals,
+            # Only meaningful when the page shows the whole month unfiltered;
+            # a narrowed range is *expected* to differ from the month.
+            "reconciles": reconciles(breakdown, month_totals) if whole_month else None,
+            "selected_category": category_id,
+            "category_options": category_options,
+            "tree": (
+                category_tree(request.user, breakdown, data_key=data_key)
+                if self.grouping == "category"
+                else ()
+            ),
+        }
 
 
 class MerchantReportView(SpendingReportView):
@@ -162,28 +188,21 @@ class MerchantReportView(SpendingReportView):
     grouping = "merchant"
 
 
-@method_decorator(never_cache, name="dispatch")
-class AccountReportView(LoginRequiredMixin, View):
+class AccountReportView(PeriodReportView):
     """Activity by account, with card payments shown apart from spending."""
 
     grouping = "account"
     template_name = "reports/activity_report.html"
 
-    def get(self, request: HttpRequest) -> HttpResponse:
-        year, month = _month(request)
-        start, end = _range(request, year, month)
-        currency = normalize_code(request.GET.get("currency") or DEFAULT_CURRENCY)
-        if not is_supported(currency):
-            return render_error_page(request, status=400)
-        data_key = request_data_key(request)
+    def report(self, request: HttpRequest, period: Period, data_key: bytes) -> dict[str, Any]:
         account_id = _owned_id(request, FinancialAccount, "account")
         instrument_id = _owned_id(request, PaymentInstrument, "instrument")
         build = account_activity if self.grouping == "account" else instrument_activity
         report = build(
             request.user,
-            start=start,
-            end=end,
-            currency=currency,
+            start=period.start,
+            end=period.end,
+            currency=period.currency,
             data_key=data_key,
             account_id=account_id,
             instrument_id=instrument_id,
@@ -204,23 +223,14 @@ class AccountReportView(LoginRequiredMixin, View):
                 "financial_account"
             )
         ]
-        return render(
-            request,
-            self.template_name,
-            {
-                "report": report,
-                "grouping": self.grouping,
-                "year": year,
-                "month": month,
-                "start": start,
-                "end": end,
-                "currency": currency,
-                "selected_account": account_id,
-                "selected_instrument": instrument_id,
-                "account_options": account_options,
-                "instrument_options": instrument_options,
-            },
-        )
+        return {
+            "report": report,
+            "grouping": self.grouping,
+            "selected_account": account_id,
+            "selected_instrument": instrument_id,
+            "account_options": account_options,
+            "instrument_options": instrument_options,
+        }
 
 
 class CardReportView(AccountReportView):
@@ -229,46 +239,38 @@ class CardReportView(AccountReportView):
     grouping = "instrument"
 
 
-@method_decorator(never_cache, name="dispatch")
-class OverviewReportView(LoginRequiredMixin, View):
+class OverviewReportView(PeriodReportView):
     """Income against spending, with every exclusion named."""
 
     template_name = "reports/overview_report.html"
 
-    def get(self, request: HttpRequest) -> HttpResponse:
-        year, month = _month(request)
-        start, end = _range(request, year, month)
-        currency = normalize_code(request.GET.get("currency") or DEFAULT_CURRENCY)
-        if not is_supported(currency):
-            return render_error_page(request, status=400)
-        data_key = request_data_key(request)
+    def report(self, request: HttpRequest, period: Period, data_key: bytes) -> dict[str, Any]:
         overview = period_overview(
-            request.user, start=start, end=end, currency=currency, data_key=data_key
+            request.user,
+            start=period.start,
+            end=period.end,
+            currency=period.currency,
+            data_key=data_key,
         )
-        return render(
-            request,
-            self.template_name,
-            {
-                **monthly_context(
-                    request.user, start, end, currency, data_key, overview.net_spending_minor
-                ),
-                "overview": overview,
-                "figures": overview.figures(),
-                "year": year,
-                "month": month,
-                "start": start,
-                "end": end,
-                "currency": currency,
-            },
-        )
+        return {
+            **monthly_context(
+                request.user,
+                period.start,
+                period.end,
+                period.currency,
+                data_key,
+                overview.net_spending_minor,
+            ),
+            "overview": overview,
+            "figures": overview.figures(),
+        }
 
 
 #: Period lengths the trend offers. Bounded because every month is decrypted.
 TREND_MONTHS = (3, 6, 12, 24)
 
 
-@method_decorator(never_cache, name="dispatch")
-class TrendReportView(LoginRequiredMixin, View):
+class TrendReportView(PrivateView):
     """Income, spending and the difference, month by month."""
 
     template_name = "reports/trend_report.html"
@@ -310,8 +312,7 @@ class TrendReportView(LoginRequiredMixin, View):
         )
 
 
-@method_decorator(never_cache, name="dispatch")
-class WorkloadReportView(LoginRequiredMixin, View):
+class WorkloadReportView(PrivateView):
     """What is still waiting for a decision, and where to make it."""
 
     template_name = "reports/workload_report.html"
@@ -323,8 +324,7 @@ class WorkloadReportView(LoginRequiredMixin, View):
         return render(request, self.template_name, {"workload": workload})
 
 
-@method_decorator(never_cache, name="dispatch")
-class ExportView(LoginRequiredMixin, View):
+class ExportView(PrivateView):
     """Generate an export, and list the ones still downloadable."""
 
     template_name = "reports/exports.html"
@@ -359,8 +359,7 @@ class ExportView(LoginRequiredMixin, View):
         return {"form": form, "exports": available_exports(request.user)}
 
 
-@method_decorator(never_cache, name="dispatch")
-class ExportDownloadView(LoginRequiredMixin, View):
+class ExportDownloadView(PrivateView):
     """Stream one export to its owner."""
 
     def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
@@ -382,8 +381,7 @@ class ExportDownloadView(LoginRequiredMixin, View):
         return response
 
 
-@method_decorator(never_cache, name="dispatch")
-class ExportDeleteView(LoginRequiredMixin, View):
+class ExportDeleteView(PrivateView):
     """Delete one export's file now rather than waiting for its expiry."""
 
     def post(self, request: HttpRequest, pk: Any) -> HttpResponse:

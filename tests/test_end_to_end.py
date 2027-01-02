@@ -11,10 +11,8 @@ can pass while the product does not work.
 
 from __future__ import annotations
 
-import base64
 import csv
 import io
-import os
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -27,7 +25,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.core.backup import create_backup, unpack_backup
-from apps.core.key_management import get_user_data_key, provision_user_data_key
+from apps.core.key_management import provision_user_data_key
 from apps.core.models import AuditEvent
 from apps.ledger.models import LedgerEntry
 from apps.ledger.posting import entry_amount
@@ -67,29 +65,12 @@ GROCERIES = "이마트 성수점"
 
 
 @pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    settings.DOCUMENT_TMP_ROOT = str(tmp_path / "documents")
-    settings.EXPORT_TMP_ROOT = str(tmp_path / "exports")
-    return key
-
-
-@pytest.fixture
 def owner(master_key: bytes) -> Any:
     user = make_user(email="end-to-end@example.com")
     provision_user_data_key(user=user, actor=user, master_key=master_key)
     user.last_login = timezone.now()
     user.save(update_fields=["last_login"])
     return user
-
-
-@pytest.fixture
-def data_key(owner: Any, master_key: bytes) -> bytes:
-    return get_user_data_key(user=owner, actor=owner, master_key=master_key)
 
 
 def parsed(merchant: str, amount: str, day: int, **overrides: Any) -> ParsedObservation:

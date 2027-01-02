@@ -12,10 +12,8 @@ finishes.
 
 from __future__ import annotations
 
-import base64
 import os
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,13 +23,11 @@ from apps.categorization.normalization import merchant_blind_index
 from apps.core.blind_index import SearchKey, blind_index, index_version
 from apps.core.key_management import (
     active_search_key_version,
-    get_user_data_key,
     get_user_search_keys,
     provision_next_search_key,
     provision_user_data_key,
 )
 from apps.core.management.commands.rotate_search_key import (
-    index_candidates,
     reindex_user,
     stale_token_count,
 )
@@ -47,25 +43,10 @@ MERCHANT = "스타벅스 강남점"
 
 
 @pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
-
-
-@pytest.fixture
 def owner(master_key: bytes) -> Any:
     user = make_user(email="reindex-owner@example.com")
     provision_user_data_key(user=user, actor=user, master_key=master_key)
     return user
-
-
-@pytest.fixture
-def data_key(owner: Any, master_key: bytes) -> bytes:
-    return get_user_data_key(user=owner, actor=owner, master_key=master_key)
 
 
 def add_rows(owner: Any, data_key: bytes, search_key: SearchKey, count: int) -> None:
@@ -89,7 +70,7 @@ def matching(owner: Any, keys: dict[int, SearchKey]) -> int:
 
     from apps.core.management.commands.rotate_search_key import any_version
 
-    tokens = index_candidates(merchant_blind_index, MERCHANT, user_id=owner.pk, keys=keys)
+    tokens = [merchant_blind_index(MERCHANT, user_id=owner.pk, key=key) for key in keys.values()]
     return (
         CanonicalTransaction.objects.filter(user=owner)
         .filter(any_version("merchant_blind_index", tokens))

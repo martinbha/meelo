@@ -27,9 +27,8 @@ from apps.core.crypto import InvalidCiphertextError, is_encrypted_value
 from apps.core.encrypted_fields import (
     EncryptedFieldsMixin,
     UndeclaredEncryptedFieldError,
-    encrypted_column_names,
 )
-from apps.core.rotation import ENCRYPTED_MODELS
+from apps.core.rotation import encrypted_models
 from apps.core.value_objects import Money
 from apps.ledger.models import LedgerEntry
 from apps.ledger.posting import Posting, post_balanced_transaction
@@ -47,7 +46,17 @@ PRIMITIVES = frozenset(
 )
 
 
-def encrypted_models() -> list[type[models.Model]]:
+def encrypted_column_names(model: type[models.Model]) -> tuple[str, ...]:
+    """Read from the schema, so the declaration is checked against something independent."""
+
+    return tuple(
+        field.attname
+        for field in model._meta.concrete_fields
+        if field.attname.endswith("_encrypted")
+    )
+
+
+def encrypted_model_classes() -> list[type[models.Model]]:
     return [
         model
         for model in apps.get_models()
@@ -60,7 +69,7 @@ def encrypted_models() -> list[type[models.Model]]:
 # ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("model", encrypted_models(), ids=lambda model: model._meta.label)
+@pytest.mark.parametrize("model", encrypted_model_classes(), ids=lambda model: model._meta.label)
 def test_every_encrypted_column_goes_through_the_mixin(model: type[models.Model]) -> None:
     assert issubclass(model, EncryptedFieldsMixin), (
         f"{model._meta.label} has encrypted columns but does not use the shared mixin."
@@ -84,8 +93,8 @@ def test_no_model_declares_a_column_it_does_not_have() -> None:
 def test_rotation_covers_exactly_the_declared_fields() -> None:
     """A field the mixin encrypts but rotation skips would keep an old key alive."""
 
-    rotated = {spec.label: set(spec.fields) for spec in ENCRYPTED_MODELS}
-    for model in encrypted_models():
+    rotated = {spec.label: set(spec.fields) for spec in encrypted_models()}
+    for model in encrypted_model_classes():
         label = model._meta.label
         assert label in rotated, f"{label} has encrypted columns that rotation never visits."
         assert rotated[label] == set(model.encrypted_fields), (  # type: ignore[attr-defined]

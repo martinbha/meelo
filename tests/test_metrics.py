@@ -110,7 +110,7 @@ def test_every_metric_name_is_in_the_registry() -> None:
     declared = {
         value
         for name, value in vars(metrics).items()
-        if name.isupper() and isinstance(value, str) and "." in value and name != "MAX_LABEL_LENGTH"
+        if name.isupper() and isinstance(value, str) and "." in value
     }
 
     assert declared == set(metrics.METRIC_NAMES)

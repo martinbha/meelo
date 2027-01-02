@@ -7,10 +7,8 @@ system deciding for them: one correction quietly reclassifying a year.
 
 from __future__ import annotations
 
-import base64
 import os
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -125,7 +123,6 @@ def test_the_preview_counts_what_the_rule_would_reach(owner: Any) -> None:
     # One: the other draft from this merchant. The transaction being corrected
     # is handled by the correction itself, not by the rule.
     assert preview.draft_transactions == 1
-    assert preview.writes_a_rule
 
 
 def test_the_preview_shows_the_history_that_stays_as_it_is(owner: Any) -> None:
@@ -169,8 +166,8 @@ def test_the_transaction_only_scope_reaches_nothing_else(owner: Any) -> None:
 
     preview = preview_rule(user=owner, transaction=transaction, scope=RuleScope.TRANSACTION_ONLY)
 
-    assert preview.touches_nothing_yet
-    assert not preview.writes_a_rule
+    assert preview.pending_observations == 0
+    assert preview.draft_transactions == 0
 
 
 def test_a_card_scope_without_a_card_is_refused(owner: Any) -> None:
@@ -322,17 +319,6 @@ def test_another_users_transaction_cannot_be_corrected(owner: Any) -> None:
 # ---------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    settings.DOCUMENT_TMP_ROOT = str(tmp_path / "documents")
-    return key
 
 
 @pytest.fixture

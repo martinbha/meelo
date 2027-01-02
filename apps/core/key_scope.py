@@ -85,49 +85,13 @@ def current_scope() -> DataKeyScope | None:
     return _scope.get()
 
 
-def has_scope_for(user: Any) -> bool:
+def _scope_for(user: Any) -> DataKeyScope | None:
+    """The open scope, if any. Another person's is refused rather than returned."""
+
     scope = _scope.get()
-    return scope is not None and scope.matches(user)
-
-
-@contextmanager
-def data_key_scope(
-    *,
-    user: Any,
-    actor: Any,
-    master_key: bytes | None = None,
-    origin: str = "request",
-) -> Iterator[DataKeyScope]:
-    """Unwrap this user's key once, and clear it on the way out.
-
-    Nesting is allowed and does nothing: an inner scope for the same user
-    reuses the outer one rather than unwrapping again, so a service that opens
-    a scope defensively does not double the audit trail when its caller already
-    did. An inner scope for a *different* user is refused — that is not nesting,
-    it is one person's request reaching for another person's key.
-    """
-
-    existing = _scope.get()
-    if existing is not None:
-        if not existing.matches(user):
-            raise KeyScopeError("A data-key scope is already open for another user.")
-        yield existing
-        return
-
-    data_key = get_user_data_key(user=user, actor=actor, master_key=master_key or load_master_key())
-    scope = DataKeyScope(
-        user_id=user.pk,
-        data_key=data_key,
-        key_version=user.encryption_key_version,
-        origin=origin,
-    )
-    token = _scope.set(scope)
-    try:
-        yield scope
-    finally:
-        # Reset in a finally, so an exception does not leave a key behind in a
-        # worker thread that will go on to serve somebody else.
-        _scope.reset(token)
+    if scope is not None and not scope.matches(user):
+        raise KeyScopeError("The open data-key scope belongs to another user.")
+    return scope
 
 
 def clear_scope() -> None:
@@ -153,28 +117,10 @@ def require_data_key(*, user: Any) -> bytes:
     replace with one that checks the document.
     """
 
-    scope = _scope.get()
+    scope = _scope_for(user)
     if scope is None:
         raise KeyScopeError("No data-key scope is open; this code must run inside one.")
-    if not scope.matches(user):
-        raise KeyScopeError("The open data-key scope belongs to another user.")
     return scope.data_key
-
-
-def resolve_data_key(*, user: Any, actor: Any, master_key: bytes | None = None) -> bytes:
-    """This user's key, from the open scope if there is one.
-
-    Falls back to unwrapping when no scope is open, so a management command or
-    a test that never opened one still works — it simply pays the unwrap and
-    the audit event, which is the honest cost of asking outside a scope.
-    """
-
-    scope = _scope.get()
-    if scope is not None:
-        if not scope.matches(user):
-            raise KeyScopeError("The open data-key scope belongs to another user.")
-        return scope.data_key
-    return get_user_data_key(user=user, actor=actor, master_key=master_key or load_master_key())
 
 
 def request_data_key(request: Any) -> bytes:
@@ -191,10 +137,8 @@ def request_data_key(request: Any) -> bytes:
     """
 
     user = request.user
-    scope = _scope.get()
+    scope = _scope_for(user)
     if scope is not None:
-        if not scope.matches(user):
-            raise KeyScopeError("The open data-key scope belongs to another user.")
         return scope.data_key
     data_key = get_user_data_key(user=user, actor=user, master_key=load_master_key())
     _scope.set(
@@ -224,10 +168,8 @@ def worker_data_key_scope(
     """
 
     owner = document.user
-    existing = _scope.get()
+    existing = _scope_for(owner)
     if existing is not None:
-        if not existing.matches(owner):
-            raise KeyScopeError("A data-key scope is already open for another user.")
         yield existing
         return
 
@@ -267,13 +209,9 @@ def request_search_key(request: Any) -> bytes:
     """
 
     user = request.user
-    scope = _scope.get()
-    if scope is None:
-        request_data_key(request)
-        scope = _scope.get()
+    request_data_key(request)
+    scope = _scope_for(user)
     assert scope is not None
-    if not scope.matches(user):
-        raise KeyScopeError("The open data-key scope belongs to another user.")
     return _scope_search_key(
         scope,
         unwrap=lambda: get_user_search_key(user=user, actor=user, master_key=load_master_key()),
@@ -310,9 +248,7 @@ def data_key_for_version(*, user: Any, version: int, master_key: bytes | None = 
     half-rotated rows unwraps the retired key once rather than a hundred times.
     """
 
-    scope = _scope.get()
-    if scope is not None and not scope.matches(user):
-        raise KeyScopeError("The open data-key scope belongs to another user.")
+    scope = _scope_for(user)
     if scope is not None and version in scope._versioned_keys:
         return scope._versioned_keys[version]
     key = get_user_data_key(

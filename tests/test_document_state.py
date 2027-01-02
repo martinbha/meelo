@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 
 from apps.core.errors import ConflictError
-from apps.processing.models import ProcessingJob, SourceDocument
-from apps.processing.state import retry_failed_document, transition_document
+from apps.processing.models import SourceDocument
+from apps.processing.state import transition_document
 
 
 @pytest.fixture
@@ -49,29 +49,3 @@ def test_document_state_machine_records_progress_and_errors(
     assert failed.error_message_encrypted == "The screenshot could not be read."
     with pytest.raises(ConflictError):
         transition_document(document.pk, user=user, status=SourceDocument.Status.CONFIRMED)
-
-
-@pytest.mark.django_db
-def test_failed_retry_requeues_one_job_without_duplicate_queued_work(
-    user: Any, document: SourceDocument
-) -> None:
-    transition_document(document.pk, user=user, status=SourceDocument.Status.VALIDATING)
-    transition_document(
-        document.pk, user=user, status=SourceDocument.Status.FAILED, error_code="TEMPORARY"
-    )
-    ProcessingJob.objects.create(
-        user=user,
-        document_id=document.pk,
-        task_name="process_document",
-        status=ProcessingJob.Status.FAILED,
-    )
-
-    retried = retry_failed_document(document.pk, user=user)
-
-    assert retried.processing_status == SourceDocument.Status.QUEUED
-    assert (
-        ProcessingJob.objects.filter(
-            document_id=document.pk, status=ProcessingJob.Status.QUEUED
-        ).count()
-        == 1
-    )

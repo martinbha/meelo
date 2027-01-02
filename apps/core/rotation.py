@@ -39,10 +39,8 @@ field under the active key and reports what failed. An old key deleted while one
 row still needs it is not a degraded system, it is a row nobody can ever read
 again (specification 22.6, 25.4).
 
-Blind indexes are rebuilt in the same pass. Since #161 the search key no longer
-moves with the data key, so the rebuild is a no-op in the common case — but a
-row whose index was written before the column existed is fixed here as well as
-by the backfill, and doing it twice costs nothing.
+Blind indexes are not touched. The search key is a separate secret, and moving it
+is ``rotate_search_key``'s job.
 
 ``--dry-run`` reports the size of the job without creating a key version or
 writing a row. It deliberately does not provision the next version: a dry run
@@ -56,14 +54,14 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from django.apps import apps
 from django.db import transaction as db_transaction
 
-from .blind_index import SearchKey
 from .crypto import (
     EncryptionError,
     envelope_key_version,
-    is_encrypted_value,
 )
+from .encrypted_fields import EncryptedFieldsMixin
 
 #: Rows handled per transaction. Bounded so a rotation over a large history does
 #: not hold one lock for its entire duration, and so an interruption loses at
@@ -73,119 +71,45 @@ DEFAULT_BATCH_SIZE = 200
 
 @dataclass(frozen=True, slots=True)
 class EncryptedModel:
-    """One model's encrypted fields, and the indexes derived from them."""
+    """One model's encrypted fields, and how its rows are scoped to an owner."""
 
     label: str
     fields: tuple[str, ...]
-    #: Blind-index columns rebuilt alongside, mapped to the field they index and
-    #: the domain they belong to.
-    indexes: tuple[tuple[str, str, str], ...] = ()
-    #: How this model's rows are selected for one user. Most hold the owner
-    #: directly; a ledger entry belongs to whoever owns its transaction, so it
-    #: is reached through that.
     owner_filter: str = "user_id"
-    #: Upper limit on rows held at once, for models whose rows are large.
+    #: Rows that are large on their own. Two hundred images held at once would be
+    #: more memory than the command is given.
     max_batch: int | None = None
 
     def batch_size(self, requested: int) -> int:
         return min(requested, self.max_batch) if self.max_batch else requested
 
     def model(self) -> Any:
-        from django.apps import apps
-
-        app_label, model_name = self.label.split(".")
-        return apps.get_model(app_label, model_name)
+        return apps.get_model(self.label)
 
 
-#: Every model holding encrypted values, and which columns those are. Kept in one
-#: place because the failure it prevents is silent: a field missing from this
-#: list is a field rotation walks past, leaving a row readable only by a key that
-#: is about to be deleted.
-ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
-    EncryptedModel(
-        "transactions.CanonicalTransaction",
-        (
-            "amount_encrypted",
-            "merchant_encrypted",
-            "counterparty_encrypted",
-            "notes_encrypted",
-        ),
-        (("merchant_blind_index", "merchant_encrypted", "merchant"),),
-    ),
-    EncryptedModel(
-        "observations.ImportedObservation",
-        (
-            "merchant_raw_encrypted",
-            "merchant_normalized_encrypted",
-            "counterparty_raw_encrypted",
-            "amount_encrypted",
-            "balance_after_encrypted",
-            "approval_code_encrypted",
-            "source_region_json_encrypted",
-        ),
-        (("merchant_blind_index", "merchant_raw_encrypted", "merchant"),),
-    ),
-    EncryptedModel("reconciliation.InstallmentPayment", ("amount_encrypted",)),
-    EncryptedModel("observations.CardStatement", ("total_encrypted",)),
-    EncryptedModel(
-        "categorization.Category",
-        ("name_encrypted", "monthly_budget_encrypted"),
-    ),
-    EncryptedModel(
-        "categorization.MerchantAlias",
-        ("alias_encrypted", "normalized_merchant_encrypted"),
-        (
-            ("alias_blind_index", "alias_encrypted", "merchant"),
-            (
-                "normalized_merchant_blind_index",
-                "normalized_merchant_encrypted",
-                "merchant",
-            ),
-        ),
-    ),
-    EncryptedModel(
-        "categorization.CategoryRule",
-        ("merchant_pattern_encrypted", "amount_min_encrypted", "amount_max_encrypted"),
-        (("merchant_pattern_blind_index", "merchant_pattern_encrypted", "rule_pattern"),),
-    ),
-    EncryptedModel(
-        "financial_accounts.FinancialAccount",
-        (
-            "name_encrypted",
-            "institution_encrypted",
-            "masked_identifier_encrypted",
-            "opening_balance_encrypted",
-        ),
-    ),
-    EncryptedModel(
-        "instruments.PaymentInstrument",
-        ("name_encrypted", "issuer_encrypted"),
-    ),
-    EncryptedModel("ledger.ChartOfAccounts", ("name_encrypted",)),
-    EncryptedModel("ledger.LedgerAccount", ("name_encrypted",)),
-    # An entry has no owner column: its associated data borrows the transaction's
-    # owner, so rotation reaches it the same way and supplies the same identifier.
-    EncryptedModel(
-        "ledger.LedgerEntry",
-        ("amount_encrypted",),
-        owner_filter="transaction__user_id",
-    ),
-    EncryptedModel(
-        "ocr.OcrRun", ("configuration_encrypted", "preprocessing_encrypted", "raw_output_encrypted")
-    ),
-    EncryptedModel("ocr.OcrToken", ("text_encrypted", "normalized_text_encrypted")),
-    EncryptedModel("reconciliation.ReconciliationMatch", ("match_features_json_encrypted",)),
-    # Whole screenshots: two hundred at once would be gigabytes.
-    EncryptedModel("processing.RetainedSource", ("image_encrypted",), max_batch=4),
-    EncryptedModel(
-        "processing.SourceDocument",
-        (
-            "original_filename_encrypted",
-            "source_institution_guess_encrypted",
-            "error_message_encrypted",
-        ),
-    ),
-)
+#: A ledger entry has no owner of its own; it belongs to whoever owns the
+#: transaction it posts.
+_OWNER_FILTERS = {"ledger.LedgerEntry": "transaction__user_id"}
+_MAX_BATCHES = {"processing.RetainedSource": 4}
+
+
+def encrypted_models() -> tuple[EncryptedModel, ...]:
+    """Every model with encrypted columns, discovered rather than listed.
+
+    A hand-kept list is a list somebody forgets to extend, and a model missing
+    from it is one whose rows nobody can read once the old key is retired.
+    """
+
+    return tuple(
+        EncryptedModel(
+            model._meta.label,
+            tuple(model.encrypted_fields),
+            owner_filter=_OWNER_FILTERS.get(model._meta.label, "user_id"),
+            max_batch=_MAX_BATCHES.get(model._meta.label),
+        )
+        for model in sorted(apps.get_models(), key=lambda model: model._meta.label)
+        if issubclass(model, EncryptedFieldsMixin) and model.encrypted_fields
+    )
 
 
 @dataclass
@@ -195,22 +119,16 @@ class RotationReport:
     rows_examined: int = 0
     rows_rewritten: int = 0
     fields_rewritten: int = 0
-    indexes_rebuilt: int = 0
     failures: list[str] = field(default_factory=list)
-
-    @property
-    def succeeded(self) -> bool:
-        return not self.failures
 
     def merge(self, other: RotationReport) -> None:
         self.rows_examined += other.rows_examined
         self.rows_rewritten += other.rows_rewritten
         self.fields_rewritten += other.fields_rewritten
-        self.indexes_rebuilt += other.indexes_rebuilt
         self.failures.extend(other.failures)
 
 
-def _batches(queryset: Any, size: int) -> Iterator[list[Any]]:
+def batches(queryset: Any, size: int) -> Iterator[list[Any]]:
     """Walk a queryset in bounded chunks, holding one chunk at a time.
 
     A keyset cursor rather than a slice or a list of every identifier: this runs
@@ -229,44 +147,6 @@ def _batches(queryset: Any, size: int) -> Iterator[list[Any]]:
             return
         yield batch
         cursor = batch[-1].pk
-
-
-def _rebuild_indexes(
-    record: Any,
-    spec: EncryptedModel,
-    *,
-    plaintexts: dict[str, str],
-    search_key: SearchKey,
-) -> int:
-    """Rebuild the blind indexes derived from fields this row just moved."""
-
-    from apps.categorization.normalization import merchant_blind_index
-    from apps.categorization.services import rule_pattern_index
-
-    rebuilt = 0
-    for column, source_field, domain in spec.indexes:
-        value = plaintexts.get(source_field, "")
-        if not value:
-            continue
-        if domain == "rule_pattern":
-            # The domain follows the rule: a counterparty pattern indexed as a
-            # merchant would never match anything again.
-            setattr(
-                record,
-                column,
-                rule_pattern_index(record.rule_type, value, user_id=record.user_id, key=search_key),
-            )
-            rebuilt += 1
-            continue
-        if domain != "merchant":  # pragma: no cover - only these domains exist yet
-            continue
-        setattr(
-            record,
-            column,
-            merchant_blind_index(value, user_id=record.user_id, key=search_key),
-        )
-        rebuilt += 1
-    return rebuilt
 
 
 def resume_point(*, user: Any, new_version: int, label: str, kind: str = "data") -> str:
@@ -289,7 +169,7 @@ def resume_point(*, user: Any, new_version: int, label: str, kind: str = "data")
     return checkpoint.last_record_id
 
 
-def _record_progress(
+def record_progress(
     *,
     user: Any,
     new_version: int,
@@ -346,7 +226,6 @@ def rotate_model(
     old_key: bytes,
     new_key: bytes,
     new_version: int,
-    search_key: SearchKey,
     batch_size: int = DEFAULT_BATCH_SIZE,
     dry_run: bool = False,
     resume: bool = True,
@@ -366,12 +245,11 @@ def rotate_model(
         cursor = resume_point(user=user, new_version=new_version, label=spec.label)
         if cursor:
             queryset = queryset.filter(pk__gt=cursor)
-    for batch in _batches(queryset, spec.batch_size(batch_size)):
+    for batch in batches(queryset, spec.batch_size(batch_size)):
         with db_transaction.atomic():
             for record in batch:
                 report.rows_examined += 1
                 changed: list[str] = []
-                plaintexts: dict[str, str] = {}
                 for name in spec.fields:
                     stored = getattr(record, name) or ""
                     if not stored:
@@ -380,8 +258,6 @@ def rotate_model(
                     if version == new_version:
                         # Already moved, by an earlier run or by a write that
                         # happened after the new key became active.
-                        if is_encrypted_value(stored):
-                            plaintexts[name] = record.read_field(name, key=new_key)
                         continue
                     try:
                         # Read through the record so the owner comes from the
@@ -399,21 +275,11 @@ def rotate_model(
                     except EncryptionError as error:
                         report.failures.append(f"{spec.label}:{record.pk}:{name}: {error}")
                         continue
-                    plaintexts[name] = plaintext
                     record.encrypt_fields({name: plaintext}, key=new_key, key_version=new_version)
                     changed.append(name)
 
-                index_columns: list[str] = []
-                if changed and spec.indexes:
-                    rebuilt = _rebuild_indexes(
-                        record, spec, plaintexts=plaintexts, search_key=search_key
-                    )
-                    if rebuilt:
-                        report.indexes_rebuilt += rebuilt
-                        index_columns = [column for column, _, _ in spec.indexes]
-
                 if changed and not dry_run:
-                    record.save(update_fields=[*changed, *index_columns])
+                    record.save(update_fields=changed)
                 if changed:
                     report.rows_rewritten += 1
                     report.fields_rewritten += len(changed)
@@ -422,7 +288,7 @@ def rotate_model(
                 # Inside the batch's transaction, so the checkpoint and the rows
                 # it describes commit together. A checkpoint written outside it
                 # could survive a rollback and claim work that was undone.
-                _record_progress(
+                record_progress(
                     user=user,
                     new_version=new_version,
                     label=spec.label,
@@ -432,7 +298,7 @@ def rotate_model(
                 )
 
     if not dry_run:
-        _record_progress(
+        record_progress(
             user=user,
             new_version=new_version,
             label=spec.label,
@@ -449,7 +315,6 @@ def rotate_user(
     old_key: bytes,
     new_key: bytes,
     new_version: int,
-    search_key: SearchKey,
     batch_size: int = DEFAULT_BATCH_SIZE,
     models: Sequence[EncryptedModel] | None = None,
     dry_run: bool = False,
@@ -458,7 +323,7 @@ def rotate_user(
     """Move every encrypted value this user owns onto the new key."""
 
     report = RotationReport()
-    for spec in models or ENCRYPTED_MODELS:
+    for spec in models or encrypted_models():
         report.merge(
             rotate_model(
                 spec,
@@ -466,7 +331,6 @@ def rotate_user(
                 old_key=old_key,
                 new_key=new_key,
                 new_version=new_version,
-                search_key=search_key,
                 batch_size=batch_size,
                 dry_run=dry_run,
                 keys_by_version=keys_by_version,
@@ -522,9 +386,9 @@ def verify_user(
     """
 
     report = VerificationReport()
-    for spec in models or ENCRYPTED_MODELS:
+    for spec in models or encrypted_models():
         queryset = spec.model().objects.filter(**{spec.owner_filter: user.pk})
-        for batch in _batches(queryset, spec.batch_size(batch_size)):
+        for batch in batches(queryset, spec.batch_size(batch_size)):
             for record in batch:
                 report.rows_checked += 1
                 for name in spec.fields:

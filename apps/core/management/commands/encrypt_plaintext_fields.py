@@ -27,16 +27,17 @@ encrypted-field list names, and that list is what the models declare.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 from django.db import transaction as db_transaction
 
 from apps.core.crypto import is_encrypted_value
-from apps.core.encrypted_fields import EncryptedFieldsMixin
 from apps.core.key_management import get_user_data_key, load_master_key
+from apps.core.management.selection import selected_users
+from apps.core.rotation import EncryptedModel, batches, encrypted_models
 from apps.users.models import User
 
 
@@ -51,76 +52,27 @@ class SealingReport:
         return not self.failures
 
 
-@dataclass(frozen=True, slots=True)
-class SealableModel:
-    """One model, and how to reach the rows belonging to a given user."""
-
-    label: str
-    owner_filter: str = "user_id"
-
-    def model(self) -> Any:
-        from django.apps import apps
-
-        app_label, model_name = self.label.split(".")
-        return apps.get_model(app_label, model_name)
-
-
-def sealable_models() -> tuple[SealableModel, ...]:
-    """Every model with encrypted columns, discovered rather than listed.
-
-    Read from the declarations so a model that gains an encrypted column is
-    covered without anybody remembering to add it here. A hand-kept list would
-    silently omit exactly the newest column, which is the one most likely to
-    still hold plaintext.
-    """
-
-    from django.apps import apps
-
-    #: Records that carry no owner column reach one through a relation.
-    owner_filters = {"ledger.LedgerEntry": "transaction__user_id"}
-    discovered = []
-    for model in apps.get_models():
-        if not model.__module__.startswith("apps."):
-            continue
-        if not issubclass(model, EncryptedFieldsMixin) or not model.encrypted_fields:
-            continue
-        label = model._meta.label
-        discovered.append(SealableModel(label, owner_filters.get(label, "user_id")))
-    return tuple(sorted(discovered, key=lambda spec: spec.label))
-
-
-def _pages(queryset: Any, size: int) -> Iterator[Sequence[Any]]:
-    last_pk: Any = None
-    while True:
-        page = queryset.order_by("pk")
-        if last_pk is not None:
-            page = page.filter(pk__gt=last_pk)
-        batch = list(page[:size])
-        if not batch:
-            return
-        yield batch
-        last_pk = batch[-1].pk
-
-
 def seal_user(
     *,
     user: User,
     data_key: bytes,
     key_version: int,
-    models: Sequence[SealableModel] | None = None,
+    models: Sequence[EncryptedModel] | None = None,
     batch_size: int = 500,
     dry_run: bool = False,
 ) -> SealingReport:
     """Encrypt every readable value in one user's encrypted columns."""
 
     report = SealingReport()
-    for spec in models if models is not None else sealable_models():
+    for spec in models if models is not None else encrypted_models():
         model = spec.model()
-        for page in _pages(model.objects.filter(**{spec.owner_filter: user.pk}), batch_size):
+        for page in batches(
+            model.objects.filter(**{spec.owner_filter: user.pk}), spec.batch_size(batch_size)
+        ):
             with db_transaction.atomic():
                 for record in page:
                     plaintexts: dict[str, str] = {}
-                    for column in record.encrypted_fields:
+                    for column in spec.fields:
                         report.rows_examined += 1
                         stored = getattr(record, column) or ""
                         if not stored or is_encrypted_value(stored):
@@ -157,11 +109,7 @@ class Command(BaseCommand):
         batch_size = max(int(options["batch_size"]), 1)
         dry_run = bool(options["dry_run"])
         master_key = load_master_key()
-        users = User.objects.all().order_by("email")
-        if options["email"]:
-            users = users.filter(email=str(options["email"]).strip().lower())
-            if not users.exists():
-                raise CommandError(f"No user exists for {options['email']}.")
+        users = selected_users(options["email"])
 
         if not dry_run:
             self.stdout.write(
