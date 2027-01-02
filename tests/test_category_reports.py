@@ -424,6 +424,22 @@ def test_another_users_category_cannot_be_used_as_a_filter(owner: Any, account: 
     assert response.context["breakdown"].net_spending_minor == 42_900
 
 
+@pytest.mark.parametrize(
+    ("page", "parameter"),
+    [
+        ("report-categories", "category"),
+        ("report-merchants", "category"),
+        ("report-accounts", "account"),
+        ("report-cards", "instrument"),
+    ],
+)
+def test_a_malformed_filter_is_ignored(owner: Any, page: str, parameter: str) -> None:
+    client = Client()
+    client.force_login(owner)
+
+    assert client.get(reverse(page), {parameter: "not-an-id"}).status_code == 200
+
+
 def test_the_report_pages_require_a_login() -> None:
     for name in ("report-categories", "report-merchants"):
         response = Client().get(reverse(name))

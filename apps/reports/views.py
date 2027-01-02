@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import MINYEAR, date
 from typing import Any
+from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -84,8 +85,9 @@ def _owned_id(request: HttpRequest, model: Any, parameter: str) -> Any:
     it would render an empty page implying they had spent nothing.
     """
 
-    requested = request.GET.get(parameter)
-    if not requested:
+    try:
+        requested = UUID(request.GET.get(parameter, ""))
+    except ValueError:
         return None
     return (
         owned_queryset(model, request.user)
