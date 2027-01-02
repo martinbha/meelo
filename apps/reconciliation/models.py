@@ -19,6 +19,7 @@ from django.db import models
 from apps.core.encrypted_fields import EncryptedFieldsMixin
 from apps.observations.models import ImportedObservation
 from apps.processing.models import SourceDocument
+from apps.transactions.models import CanonicalTransaction
 
 
 class ReconciliationMatch(EncryptedFieldsMixin, models.Model):
@@ -220,3 +221,70 @@ class NearDuplicateDocument(models.Model):
 
     def __str__(self) -> str:
         return f"near duplicate (distance {self.distance})"
+
+
+class InstallmentPlan(models.Model):
+    """One card purchase paid off over several months.
+
+    Holds only what cannot be worked out: the purchase, the number of months,
+    and the refund that cancelled it, if one did. Everything else — what is
+    paid, what is left, whether it was paid off early — is derived from the
+    linked transactions, so withdrawing one of them corrects the plan as well.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="installment_plans"
+    )
+    purchase = models.OneToOneField(
+        CanonicalTransaction, on_delete=models.CASCADE, related_name="installment_plan"
+    )
+    months = models.PositiveSmallIntegerField()
+    cancellation = models.OneToOneField(
+        CanonicalTransaction,
+        on_delete=models.SET_NULL,
+        related_name="cancelled_installment_plan",
+        blank=True,
+        null=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-purchase__occurred_at", "-created_at")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(months__gte=2), name="installment_plan_several_months"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.months} months for {self.purchase_id}"
+
+
+class InstallmentPayment(EncryptedFieldsMixin, models.Model):
+    """The part of one card payment that went towards one plan."""
+
+    encrypted_fields = ("amount_encrypted",)
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="installment_payments"
+    )
+    plan = models.ForeignKey(InstallmentPlan, on_delete=models.CASCADE, related_name="payments")
+    payment = models.ForeignKey(
+        CanonicalTransaction, on_delete=models.CASCADE, related_name="installment_payments"
+    )
+    amount_encrypted = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("payment__occurred_at", "created_at")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("plan", "payment"), name="installment_payment_once_per_plan"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Payment {self.payment_id} towards {self.plan_id}"
