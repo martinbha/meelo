@@ -217,7 +217,9 @@ def main() -> int:
     parser.add_argument("--images", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--only", default="", help="Run fixtures whose name contains this.")
+    parser.add_argument("--institutions", default="", help="Score only these, separated by commas.")
     arguments = parser.parse_args()
+    chosen = set(filter(None, arguments.institutions.split(",")))
 
     limits = OcrResourceLimits(
         timeout_seconds=settings.OCR_ENGINE_TIMEOUT_SECONDS,
@@ -232,7 +234,7 @@ def main() -> int:
     versions: dict[str, Any] = {}
     seconds = {"cold": 0.0, "warm": 0.0}
     for case in load_parser_fixtures(arguments.fixtures):
-        if arguments.only not in case.name:
+        if arguments.only not in case.name or (chosen and case.institution not in chosen):
             continue
         image = (arguments.images / paths[case.name].relative_to(arguments.fixtures)).with_suffix(
             ".png"
@@ -269,7 +271,12 @@ def main() -> int:
     print(json.dumps(report, indent=2, sort_keys=True))
     if arguments.baseline is None:
         return 0
-    problems = failures(report, json.loads(arguments.baseline.read_text(encoding="utf-8")))
+    baseline = json.loads(arguments.baseline.read_text(encoding="utf-8"))
+    if chosen:
+        baseline["institutions"] = {
+            name: minimums for name, minimums in baseline["institutions"].items() if name in chosen
+        }
+    problems = failures(report, baseline)
     for problem in problems:
         print(f"FAILED {problem}", file=sys.stderr)
     return int(bool(problems))

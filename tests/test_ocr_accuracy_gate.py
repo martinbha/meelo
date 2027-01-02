@@ -6,6 +6,8 @@ judgement: which readings are acceptable, and which count as invented.
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -122,3 +124,16 @@ def test_the_gate_reports_each_kind_of_regression(case: ParserFixtureCase) -> No
     assert "no recorded minimum" in unknown[0]
     missing = failures({**good, "institutions": {}}, baseline)
     assert "no screenshot was read" in missing[0]
+
+
+def test_the_gate_scores_every_institution_against_a_recorded_minimum() -> None:
+    root = FIXTURES.parents[1]
+    script = (root / "scripts/run_ocr_accuracy_gate.sh").read_text()
+    groups = re.findall(r"^score \w+ (\S+) &$", script, re.M)
+    scored = [name for group in groups for name in group.split(",")]
+    recorded = json.loads((root / "tests/ocr_image_baselines.json").read_text())["institutions"]
+    assert (
+        sorted(scored) == sorted(recorded) == sorted({case.institution for case in CASES.values()})
+    )
+    # Dates, direction and amounts stay mostly right even where recognition is weakest.
+    assert all(score >= 0.75 for scores in recorded.values() for score in scores.values())

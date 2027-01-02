@@ -1,8 +1,76 @@
 {
-  "institutions": {},
-  "maximum_seconds": {
-    "cold": 120,
-    "warm": 60
+  "institutions": {
+    "hyundai_card": {
+      "amount": 1.0,
+      "date": 1.0,
+      "direction": 1.0,
+      "rows": 1.0,
+      "suffix": 1.0
+    },
+    "kakao_bank": {
+      "amount": 1.0,
+      "date": 1.0,
+      "direction": 1.0,
+      "rows": 1.0,
+      "suffix": 1.0
+    },
+    "kb_bank": {
+      "amount": 1.0,
+      "date": 1.0,
+      "direction": 1.0,
+      "rows": 1.0,
+      "suffix": 1.0
+    },
+    "kb_card": {
+      "amount": 0.8571,
+      "date": 0.8571,
+      "direction": 0.8571,
+      "rows": 0.8571,
+      "suffix": 0.8571
+    },
+    "samsung_card": {
+      "amount": 0.8333,
+      "date": 1.0,
+      "direction": 1.0,
+      "rows": 1.0,
+      "suffix": 1.0
+    },
+    "shinhan_bank": {
+      "amount": 1.0,
+      "date": 1.0,
+      "direction": 1.0,
+      "rows": 1.0,
+      "suffix": 1.0
+    },
+    "toss_bank": {
+      "amount": 0.75,
+      "date": 1.0,
+      "direction": 1.0,
+      "rows": 1.0,
+      "suffix": 1.0
+    }
   },
-  "versions": {}
+  "maximum_seconds": {
+    "cold": 100,
+    "warm": 100
+  },
+  "versions": {
+    "paddleocr": {
+      "engine": "3.4.1",
+      "models": {
+        "detection": "PP-OCRv5_server_det@sha256:7c834619124ede53cfa6aafcfda35fcb8de89e901e8f290db7ead8d95c98cc94",
+        "language": "korean",
+        "ocr": "PP-OCRv5",
+        "paddlepaddle": "3.3.1",
+        "recognition": "korean_PP-OCRv5_mobile_rec@sha256:c22b640ad22b1de0fe433ef0d4d955313647bbfc849df71934caefbab85ccadc"
+      }
+    },
+    "tesseract": {
+      "engine": "5.5.0",
+      "models": {
+        "language_eng": "sha256:7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+        "language_kor": "sha256:6b85e11d9bbf07863b97b3523b1b112844c43e713df8b66418a081fd1060b3b2"
+      }
+    }
+  }
 }
