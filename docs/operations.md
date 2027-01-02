@@ -114,9 +114,16 @@ that asset too. CI runs the same check against the image it scans.
 
 ### Shared temporary screenshot storage
 
+Originals are encrypted before an upload request ends and are stored in the
+database with the owner's other encrypted values, so they survive restarts, move
+with key rotation, and are included in backups. They are deleted when every row
+is reviewed (or after 30 days without review) under the default policy, or when
+the chosen 1, 7 or 30 days end. `expire_document_retention` enforces the limits.
+Deleted originals remain in older backups until those expire.
+
 The `finance_ocr_tmp` volume is mounted at `/run/finance-ocr` in both `web` and
-`worker`. Upload requests write private per-document directories into that
-mount, and the worker reads and removes the same files during processing. The
+`worker`. It holds export files and, while a screenshot is being read, one
+decrypted working copy that the worker removes at the end of each attempt. The
 volume is backed by an in-memory `tmpfs`; it is not a repository path or public
 media directory and is discarded when the Docker volume is removed. It is mounted
 as uid 10001, the image's `app` user. Docker keeps a volume's original options, so

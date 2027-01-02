@@ -181,9 +181,9 @@ loop, OCR, parser selection, and encryption at rest.
 2. In Uploads, choose images from the same billing month. The default proxy
    accepts 20 MB per request including form overhead. Use smaller batches if
    necessary. Set the billing month for older screenshots showing partial dates.
-   Choose a retention period to keep originals available for review and retries.
-   The default deletes originals after processing. The shared temporary volume
-   can also lose images on shutdown.
+   Originals are stored encrypted. The default keeps one until every row is
+   reviewed, for at most 30 days. Choose 1, 7 or 30 days to keep it that long
+   instead. If an original is gone, upload the same file again to restore it.
 3. In Review, check dates, card, merchant, type and amount before accepting.
    Reject repeats from overlapping images. Confirm a flagged repeat only when
    the same merchant really charged the same amount again. Different spellings,
@@ -250,7 +250,7 @@ sudo systemctl enable --now finance-ocr-exports.timer finance-ocr-audit.timer fi
 The scheduled names map to the specification's maintenance operations:
 `process_document_jobs --once` is the fallback for `process_queued_documents`
 and dispatches `process_document`; `cleanup_document_files` removes stale
-temporary directories; `expire_document_retention` deletes expired documents;
+temporary directories; `expire_document_retention` deletes expired original screenshots;
 and `rotate_encryption_keys --verify-only` checks key health. The actual key
 rotation remains manual because the web and worker must be stopped first. The
 reconciliation timer assumes the batch `generate_reconciliation_candidates`
