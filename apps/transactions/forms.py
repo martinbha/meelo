@@ -145,6 +145,14 @@ class ManualTransactionForm(forms.Form):
         cleaned = super().clean()
         if cleaned is None:
             return cleaned
+        account = cleaned.get("financial_account")
+        instrument = cleaned.get("payment_instrument")
+        if account and instrument and instrument.financial_account_id != account.pk:
+            self.add_error(
+                "payment_instrument",
+                "This card posts to a different account. Choose the account it is linked to, "
+                "or a card linked to this account.",
+            )
         amount = cleaned.get("amount")
         currency = cleaned.get("currency")
         if amount is None or currency is None:
