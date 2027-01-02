@@ -4,6 +4,13 @@
 
 ### Added
 
+- Confirm transactions so they count in account balances: on accepting a row, on saving an entry, one at a time, or all drafts at once.
+- Show net worth, turn category rules on or off, manage merchant aliases, and correct the dates of a confirmed transaction.
+- Record a debit-card purchase or card payment seen on two screens as one transaction.
+- Point out a screenshot that shows the same screen as an earlier upload.
+- Show what is left to pay on a card statement, with fees, interest and later refunds.
+- List money in that no purchase claims, and check the audit log for tampering on request and weekly.
+
 - Keep original screenshots encrypted until they are reviewed or their chosen period ends, and restore a missing one by uploading it again ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Record card statement totals and due dates, and compare them with recorded purchases and payments ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Track installment purchases through payments, early payoff and cancellation without counting them as spending twice ([#424](https://github.com/martinbha/meelo/pull/424)).
@@ -16,6 +23,7 @@
 
 ### Security
 
+- Keep the reason for a correction or deletion encrypted with the transaction instead of readable in the audit log.
 - Ask for the password again before deleting a transaction ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Stop the admin from creating records it cannot encrypt ([#424](https://github.com/martinbha/meelo/pull/424)).
 
@@ -27,6 +35,10 @@
 
 ### Fixed
 
+- Count subcategory spending against a parent category's budget.
+- Keep corrected rows in the review queue until they are accepted.
+- Refuse a transfer whose two rows show different amounts instead of dropping the difference.
+- Show transactions a page at a time.
 - Read full-size phone screenshots without exhausting the worker, which now needs 3 GB of memory ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Highlight the right rows on a reviewed screenshot, including under the production content security policy ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Read a screenshot as the type its reviewer chose, even when its markings say otherwise ([#424](https://github.com/martinbha/meelo/pull/424)).

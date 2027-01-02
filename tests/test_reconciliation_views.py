@@ -178,7 +178,7 @@ def test_dismissing_a_candidate_leaves_both_rows_alone(
         assert row.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
 
 
-def test_a_settlement_candidate_confirms_without_merging(
+def test_a_settlement_without_its_accounts_says_which_one_is_missing(
     owner: Any, master_key: bytes, client_for: Client
 ) -> None:
     rows = seed(owner, master_key)
@@ -190,12 +190,13 @@ def test_a_settlement_candidate_confirms_without_merging(
         score=90,
     )
 
-    client_for.post(
+    response = client_for.post(
         reverse("match-action", kwargs={"pk": match.pk, "action": "confirm"}), follow=True
     )
 
+    assert "Choose the bank account on the bank" in response.content.decode()
     match.refresh_from_db()
-    assert match.status == ReconciliationMatch.Status.CONFIRMED
+    assert match.status == ReconciliationMatch.Status.PROPOSED
     for row in rows:
         row.refresh_from_db()
         assert row.review_status == ImportedObservation.ReviewStatus.UNREVIEWED

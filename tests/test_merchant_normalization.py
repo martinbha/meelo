@@ -266,7 +266,7 @@ def test_suggestions_surface_an_alias_no_exact_lookup_would_find(owner: Any) -> 
     )
 
     assert suggestions
-    assert suggestions[0].score >= REVIEW_THRESHOLD
+    assert suggestions[0][0].score >= REVIEW_THRESHOLD
 
 
 def test_suggestions_never_reach_another_users_aliases(owner: Any) -> None:

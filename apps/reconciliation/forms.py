@@ -31,7 +31,13 @@ class ManualLinkForm(forms.Form):
         queryset=ImportedObservation.objects.none(), label="Second row"
     )
     match_type = forms.ChoiceField(
-        choices=ReconciliationMatch.MatchType.choices, label="Relationship"
+        # Statements are compared with purchases on their own page; no row is one.
+        choices=[
+            choice
+            for choice in ReconciliationMatch.MatchType.choices
+            if choice[0] != ReconciliationMatch.MatchType.STATEMENT_MEMBERSHIP
+        ],
+        label="Relationship",
     )
 
     def __init__(self, *args: Any, user: Any, data_key: bytes | None = None, **kwargs: Any) -> None:

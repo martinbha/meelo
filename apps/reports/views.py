@@ -35,6 +35,8 @@ from apps.core.selection_labels import (
 )
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
+from apps.observations.selection_labels import observation_label
+from apps.reconciliation.refunds import unmatched_refunds
 from apps.reconciliation.services import queue_match_ids
 
 from .activity import account_activity, instrument_activity
@@ -312,6 +314,10 @@ class TrendReportView(PrivateView):
         )
 
 
+#: Unmatched refunds listed on the page; the count covers the rest.
+UNMATCHED_REFUNDS_SHOWN = 25
+
+
 class WorkloadReportView(PrivateView):
     """What is still waiting for a decision, and where to make it."""
 
@@ -321,7 +327,20 @@ class WorkloadReportView(PrivateView):
         # Reconciliation candidates reach the queue counts as identifiers, which
         # is how the observations app stays unaware of this one.
         workload = outstanding_work(request.user, match_ids=queue_match_ids(request.user))
-        return render(request, self.template_name, {"workload": workload})
+        data_key = request_data_key(request)
+        refunds = unmatched_refunds(request.user)
+        return render(
+            request,
+            self.template_name,
+            {
+                "workload": workload,
+                "unmatched_refund_count": refunds.count(),
+                "unmatched_refunds": [
+                    (row, observation_label(row, user=request.user, data_key=data_key))
+                    for row in refunds[:UNMATCHED_REFUNDS_SHOWN]
+                ],
+            },
+        )
 
 
 class ExportView(PrivateView):

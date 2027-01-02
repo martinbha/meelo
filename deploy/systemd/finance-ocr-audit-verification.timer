@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify the Finance OCR audit log weekly
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00
+Persistent=true
+Unit=finance-ocr-maintenance@verify_audit_log.service
+
+[Install]
+WantedBy=timers.target

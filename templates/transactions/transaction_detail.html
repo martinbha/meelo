@@ -13,13 +13,36 @@
       <dd><span class="status-badge status-{{ transaction.status }}">{{ transaction.get_status_display }}</span></dd>
       <dt>Account</dt><dd><a href="{% url 'financial-account-detail' transaction.financial_account_id %}">{{ account }}</a></dd>
       {% if card %}<dt>Card</dt><dd><a href="{% url 'instrument-detail' transaction.payment_instrument_id %}">{{ card }}</a></dd>{% endif %}
+      {% if other_account %}<dt>Other account</dt><dd><a href="{% url 'financial-account-detail' transaction.transfer_account_id %}">{{ other_account }}</a></dd>{% endif %}
       <dt>Category</dt><dd>{{ category }}{% if category_source %} · {{ category_source }}{% endif %}</dd>
       {% if counterparty %}<dt>Counterparty</dt><dd>{{ counterparty }}</dd>{% endif %}
-      {% if notes %}<dt>Notes</dt><dd>{{ notes }}</dd>{% endif %}
+      {% if notes %}<dt>Notes</dt><dd>{{ notes|linebreaksbr }}</dd>{% endif %}
     </dl>
+    {% if transaction.status == 'draft' %}
+      {% if posting_problem %}
+        <p class="message message-warning">This draft cannot be confirmed yet. {{ posting_problem }} <a href="{% url 'transaction-edit' transaction.pk %}">Edit it</a>.</p>
+      {% else %}
+        <form method="post" action="{% url 'transaction-confirm' transaction.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-primary">Confirm</button>
+        </form>
+      {% endif %}
+    {% endif %}
+    {% if known_as %}
+      <p class="field-help">Grouped under <strong>{{ known_as }}</strong>. <a href="{% url 'category-rule-list' %}">Merchant aliases</a></p>
+    {% elif merchant %}
+      <p class="field-help">
+        {% for similar, alias in similar_merchants %}
+          Looks like {{ similar.candidate }}. <a href="{% url 'merchant-alias-new' %}?transaction={{ transaction.pk }}&amp;like={{ alias.pk }}">Same merchant</a> ·
+        {% endfor %}
+        <a href="{% url 'merchant-alias-new' %}?transaction={{ transaction.pk }}">Group this merchant under another name</a>
+      </p>
+    {% endif %}
     <p>
       {% if transaction.status == 'draft' %}
         <a href="{% url 'transaction-edit' transaction.pk %}">Edit</a> ·
+      {% elif transaction.status == 'confirmed' %}
+        <a href="{% url 'transaction-correct' transaction.pk %}">Correct dates</a> ·
       {% endif %}
       {% if transaction.status != 'voided' %}
         <a href="{% url 'transaction-category' transaction.pk %}">Change category</a> ·

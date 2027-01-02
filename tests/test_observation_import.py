@@ -1,5 +1,6 @@
 import os
 import uuid
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -331,3 +332,37 @@ def test_observations_never_feed_reports_before_acceptance(owner: Any, data_key:
     assert observation.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
     assert observation.is_open is True
     assert observation.canonical_transaction_id is None
+
+
+@pytest.mark.parametrize(
+    ("merchant", "expected"),
+    [
+        ("연회비", "fee"),
+        ("할부수수료", "interest"),
+        ("Corner Coffee", "purchase"),
+        ("이자카야 하나", "purchase"),
+        ("interest fee adjustment", "unknown"),
+    ],
+)
+def test_a_cards_own_charges_are_not_imported_as_purchases(
+    owner: Any, data_key: bytes, merchant: str, expected: str
+) -> None:
+    document = make_document(owner)
+    charge = replace(
+        parsed(merchant=merchant), parser_name="kb_card", direction=TransactionDirection.DEBIT
+    )
+    screen = ParserSelection(
+        ParserMetadata("kb_card", "1.0"),
+        ParserSupport(0.95, "card_transaction_list", ()),
+        (charge,),
+    )
+
+    [row] = import_parser_selection(
+        document=document,
+        ocr_run=make_ocr_run(owner, document),
+        selection=screen,
+        data_key=data_key,
+        key_version=1,
+    ).observations
+
+    assert row.transaction_type_guess == expected

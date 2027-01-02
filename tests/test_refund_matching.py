@@ -20,7 +20,6 @@ from apps.core.errors import ConflictError, ForbiddenError
 from apps.core.models import AuditEvent
 from apps.ledger.models import LedgerEntry
 from apps.ledger.posting import entry_amount, transaction_net_minor
-from apps.ledger.rules import PostingRuleAccounts
 from apps.observations.models import ImportedObservation
 from apps.observations.queue import QueueFilter, review_queue
 from apps.observations.review import accept_observation
@@ -58,7 +57,6 @@ from apps.transactions.models import CanonicalTransaction
 from tests.factories import (
     make_account,
     make_document,
-    make_ledger_accounts,
     make_ocr_run,
     make_user,
 )
@@ -358,13 +356,12 @@ def test_confirming_one_pairing_answers_the_competing_ones(owner: Any) -> None:
 def test_confirming_posts_the_ledger_in_the_same_transaction(owner: Any) -> None:
     _, _, account = seed_refund(owner)
     match = propose_refund_matches(user=owner, data_key=KEY)[0]
-    context = make_ledger_accounts(owner, account, prefix="rf")
 
     event = confirm_refund_match(
         match.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=context.account, offset=context.offset),
+        post=True,
     )
 
     assert event.status == CanonicalTransaction.Status.CONFIRMED
@@ -393,12 +390,11 @@ def test_confirmation_is_audited_without_recording_any_value(owner: Any) -> None
 def test_ordinary_deletion_reconciles_a_confirmed_refund_match(owner: Any) -> None:
     purchase, refund, account = seed_refund(owner)
     match = propose_refund_matches(user=owner, data_key=KEY)[0]
-    context = make_ledger_accounts(owner, account, prefix="refund-delete")
     event = confirm_refund_match(
         match.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=context.account, offset=context.offset),
+        post=True,
     )
 
     result = delete_transaction(event.pk, user=owner, confirmed=True, data_key=KEY)
@@ -440,7 +436,7 @@ def test_ordinary_deletion_reconciles_a_confirmed_refund_match(owner: Any) -> No
         reopened.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=context.account, offset=context.offset),
+        post=True,
     )
     event.refresh_from_db()
     reopened.refresh_from_db()
@@ -467,12 +463,11 @@ def test_ordinary_deletion_reconciles_a_confirmed_refund_match(owner: Any) -> No
 def test_unlinking_a_refund_reverses_once_and_records_its_source_event(owner: Any) -> None:
     _, refund, account = seed_refund(owner)
     match = propose_refund_matches(user=owner, data_key=KEY)[0]
-    context = make_ledger_accounts(owner, account, prefix="refund-unlink")
     event = confirm_refund_match(
         match.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=context.account, offset=context.offset),
+        post=True,
     )
 
     unlinked = unlink_match(match.pk, user=owner, data_key=KEY)

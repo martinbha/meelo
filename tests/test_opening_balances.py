@@ -236,7 +236,7 @@ def test_corrections_are_audited_without_the_figure(owner: Any) -> None:
     adjusted = owner.audit_events.filter(event_type="opening_balance_adjusted").get()
 
     assert posted.metadata["currency"] == "KRW"
-    assert adjusted.metadata["reason"] == "Statement reread."
+    assert adjusted.metadata["reason_length"] == len("Statement reread.")
     for event in (posted, adjusted):
         assert "2400000" not in str(event.metadata)
         assert "2500000" not in str(event.metadata)

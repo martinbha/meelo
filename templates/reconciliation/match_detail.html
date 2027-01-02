@@ -73,7 +73,8 @@
       <button type="submit" class="btn btn-primary">Merge into the selected row</button>
     {% else %}
       <p class="merge-help">
-        Confirming records the relationship. Neither row is merged or removed.
+        {% if proposed_type %}Confirming records both rows as one {{ proposed_type|lower }} and posts it once.{% else %}Confirming records the relationship.{% endif %}
+        Neither row is removed.
       </p>
       <button type="submit" class="btn btn-primary">Confirm match</button>
     {% endif %}

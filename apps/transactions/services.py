@@ -31,6 +31,7 @@ def _validate_related_objects(
     account: FinancialAccount,
     instrument: PaymentInstrument | None,
     category: Category | None,
+    transfer_account: FinancialAccount | None,
 ) -> None:
     if account.user_id != user.pk:
         raise InvalidRequestError("The financial account does not belong to this user.")
@@ -40,6 +41,10 @@ def _validate_related_objects(
         raise InvalidRequestError("The payment instrument is not compatible with the account.")
     if category is not None and category.user_id != user.pk:
         raise InvalidRequestError("The category does not belong to this user.")
+    if transfer_account is not None and (
+        transfer_account.user_id != user.pk or transfer_account.pk == account.pk
+    ):
+        raise InvalidRequestError("The other account must be a different account of this user.")
 
 
 def _amount(amount_minor: int | Decimal, currency: str) -> Money:
@@ -153,6 +158,7 @@ def create_manual_transaction(
     transaction_type: str,
     financial_account: FinancialAccount,
     payment_instrument: PaymentInstrument | None = None,
+    transfer_account: FinancialAccount | None = None,
     category: Category | None = None,
     merchant: str = "",
     counterparty: str = "",
@@ -162,7 +168,11 @@ def create_manual_transaction(
     key_version: int = 1,
 ) -> CanonicalTransaction:
     _validate_related_objects(
-        user=user, account=financial_account, instrument=payment_instrument, category=category
+        user=user,
+        account=financial_account,
+        instrument=payment_instrument,
+        category=category,
+        transfer_account=transfer_account,
     )
     transaction = CanonicalTransaction(
         user=user,
@@ -172,6 +182,7 @@ def create_manual_transaction(
         transaction_type=transaction_type,
         financial_account=financial_account,
         payment_instrument=payment_instrument,
+        transfer_account=transfer_account,
         category=category,
         # Picking a category by hand is a decision, and has to be recorded as
         # one or the next rule to run will overwrite it.
@@ -215,6 +226,7 @@ def update_manual_transaction(
     transaction_type: str,
     financial_account: FinancialAccount,
     payment_instrument: PaymentInstrument | None = None,
+    transfer_account: FinancialAccount | None = None,
     category: Category | None = None,
     merchant: str = "",
     counterparty: str = "",
@@ -234,13 +246,18 @@ def update_manual_transaction(
     assert_editable_in_place(transaction)
     previous_category_id = transaction.category_id
     _validate_related_objects(
-        user=user, account=financial_account, instrument=payment_instrument, category=category
+        user=user,
+        account=financial_account,
+        instrument=payment_instrument,
+        category=category,
+        transfer_account=transfer_account,
     )
     transaction.occurred_at = occurred_at
     transaction.currency = currency
     transaction.transaction_type = transaction_type
     transaction.financial_account = financial_account
     transaction.payment_instrument = payment_instrument
+    transaction.transfer_account = transfer_account
     if transaction.category_id != (category.pk if category is not None else None):
         transaction.category_source = CategorySource.MANUAL_OVERRIDE
     transaction.category = category

@@ -261,7 +261,7 @@ sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now finance-ocr-process.timer finance-ocr-recover.timer finance-ocr-cleanup.timer
 sudo systemctl enable --now finance-ocr-retention.timer finance-ocr-reconciliation.timer
-sudo systemctl enable --now finance-ocr-exports.timer finance-ocr-audit.timer finance-ocr-key-verification.timer
+sudo systemctl enable --now finance-ocr-exports.timer finance-ocr-audit.timer finance-ocr-audit-verification.timer finance-ocr-key-verification.timer
 ```
 
 The scheduled names map to the specification's maintenance operations:
@@ -280,6 +280,7 @@ command from issue #235 has been deployed.
 | Daily | `expire_document_retention` | Enforces each document's retention policy. |
 | Daily | `purge_expired_exports` | Deletes generated exports past their window. |
 | Daily | `create_backup` | See below. |
+| Weekly | `verify_audit_log` | Fails when an audit entry was changed, or removed from the middle, outside the app. |
 | Weekly | `prune_audit_events` | Trims the audit log to its retention window. |
 | Yearly | `rotate_encryption_keys` | See [operations.md](operations.md#key-rotation). |
 

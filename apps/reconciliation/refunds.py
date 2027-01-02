@@ -21,13 +21,13 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 
 from apps.categorization.engine import CategorySource
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError
-from apps.ledger.rules import PostingRuleAccounts, confirm_and_post
-from apps.observations.models import ImportedObservation
+from apps.ledger.confirmation import confirm_transaction
+from apps.observations.models import ImportedObservation, awaiting_decision
 from apps.observations.review import decrypt_observation, link_accepted, lock_observation
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import REFUND_SOURCE, save_once, source_key_for_revision
@@ -39,6 +39,7 @@ from .matching import MatchProposal, match_refund_to_purchase
 from .models import ReconciliationMatch
 from .services import (
     ReconciliationError,
+    dismiss_competing_matches,
     facts_from,
     lock_match,
     record_proposals,
@@ -81,7 +82,8 @@ def propose_refund_matches(
         row
         for row in candidates
         if row.direction == ImportedObservation.Direction.CREDIT
-        and row.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
+        and row.is_open
+        and row.transaction_type_guess != CanonicalTransaction.TransactionType.CREDIT_CARD_PAYMENT
         and row.canonical_transaction_id is None
     ]
     purchases = [row for row in candidates if row.direction == ImportedObservation.Direction.DEBIT]
@@ -117,50 +119,16 @@ def unmatched_refunds(user: Any) -> QuerySet[ImportedObservation]:
     }
     return (
         ImportedObservation.objects.filter(
+            awaiting_decision(),
             user_id=user.pk,
             direction=ImportedObservation.Direction.CREDIT,
-            review_status=ImportedObservation.ReviewStatus.UNREVIEWED,
             canonical_transaction__isnull=True,
         )
         .exclude(pk__in=claimed_ids)
+        # Money arriving on a card that was paid is a payment, not a refund.
+        .exclude(transaction_type_guess=CanonicalTransaction.TransactionType.CREDIT_CARD_PAYMENT)
         .order_by("-occurred_at", "row_index", "pk")
     )
-
-
-def _dismiss_competing_candidates(
-    confirmed: ReconciliationMatch, *, refund: ImportedObservation, user: Any
-) -> list[ReconciliationMatch]:
-    """Close the other purchases this refund was also paired with.
-
-    One refund can resemble several purchases at once — the same shop, the same
-    amount, a fortnight apart. Once the user has said which one it reverses the
-    rest are answered, and leaving them open would ask the same question again
-    every time the queue is opened.
-    """
-
-    competing = list(
-        ReconciliationMatch.objects.select_for_update()
-        .filter(
-            user_id=user.pk,
-            match_type=ReconciliationMatch.MatchType.REFUND_MATCH,
-            status=ReconciliationMatch.Status.PROPOSED,
-        )
-        .filter(Q(left_observation_id=refund.pk) | Q(right_observation_id=refund.pk))
-        .exclude(pk=confirmed.pk)
-    )
-    for candidate in competing:
-        resolve_match(candidate, ReconciliationMatch.Status.REJECTED, user=user)
-        record_audit_event(
-            user=user,
-            event_type="reconciliation_match_rejected",
-            obj=candidate,
-            metadata={
-                "match_type": candidate.match_type,
-                "score": candidate.match_score,
-                "superseded_by": str(confirmed.pk),
-            },
-        )
-    return competing
 
 
 def _purchase_category(purchase: ImportedObservation) -> Any:
@@ -181,7 +149,7 @@ def confirm_refund_match(
     *,
     user: Any,
     data_key: bytes,
-    ledger_accounts: PostingRuleAccounts | None = None,
+    post: bool = False,
     key_version: int = 1,
 ) -> CanonicalTransaction:
     """Confirm one refund candidate as a refund against its purchase's category."""
@@ -273,20 +241,17 @@ def confirm_refund_match(
     except ValidationError as exc:
         raise ReconciliationError(f"The refund event is invalid: {exc}") from exc
     canonical, created = save_once(canonical)
-    if not created:
-        # An earlier attempt already recorded this refund; posting again would
-        # double its ledger entries.
-        ledger_accounts = None
-
-    if ledger_accounts is not None:
-        confirm_and_post(canonical, ledger_accounts, data_key=data_key, key_version=key_version)
+    if created and post:
+        canonical = confirm_transaction(
+            canonical.pk, user=user, data_key=data_key, key_version=key_version
+        )
 
     link_accepted(refund, canonical, user=user)
 
     complete_review(refund.source_document_id, user=user)
 
     resolve_match(match, ReconciliationMatch.Status.CONFIRMED, user=user)
-    superseded = _dismiss_competing_candidates(match, refund=refund, user=user)
+    superseded = dismiss_competing_matches(match, [refund], user=user)
 
     record_audit_event(
         user=user,
@@ -300,7 +265,7 @@ def confirm_refund_match(
             "category_inherited": canonical.category_id is not None,
             "superseded_candidates": len(superseded),
             "score": match.match_score,
-            "posted": ledger_accounts is not None,
+            "posted": canonical.status == CanonicalTransaction.Status.CONFIRMED,
         },
     )
     return canonical

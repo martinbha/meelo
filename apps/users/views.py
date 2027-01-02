@@ -4,6 +4,7 @@ from hashlib import sha256
 from typing import Any, cast
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -26,7 +27,7 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 from qrcode import QRCode
 from qrcode.image.svg import SvgPathImage
 
-from apps.core.audit import record_audit_event
+from apps.core.audit import record_audit_event, verify_audit_chain
 from apps.core.client_ip import client_ip
 
 from .forms import (
@@ -147,6 +148,23 @@ class AccountSecurityView(LoginRequiredMixin, TemplateView):
             current_session_key=self.request.session.session_key or "",
         )
         return context
+
+
+class AuditVerifyView(LoginRequiredMixin, View):
+    """Check this account's audit log for edits, when its owner asks."""
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        if verify_audit_chain(request.user):
+            messages.success(
+                request, "The audit log is intact: its entries are unchanged and in order."
+            )
+        else:
+            messages.error(
+                request,
+                "The audit log does not add up: an entry was changed or removed outside the "
+                "app. Compare it with a backup.",
+            )
+        return redirect("account-security")
 
 
 def _enrollment_device(user: object) -> TOTPDevice:

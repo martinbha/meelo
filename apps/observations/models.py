@@ -78,6 +78,21 @@ class CardStatement(EncryptedFieldsMixin, models.Model):
         return f"{self.parser_name} statement due {self.due_date}"
 
 
+def awaiting_decision(prefix: str = "") -> models.Q:
+    """Rows nobody has finished with: untouched, or corrected but not accepted.
+
+    ``prefix`` reaches the same rows through a relation, for a count per document.
+    """
+
+    status = ImportedObservation.ReviewStatus
+    return models.Q(**{f"{prefix}review_status": status.UNREVIEWED}) | models.Q(
+        **{
+            f"{prefix}review_status": status.CORRECTED,
+            f"{prefix}canonical_transaction__isnull": True,
+        }
+    )
+
+
 class ImportedObservation(EncryptedFieldsMixin, models.Model):
     """One parsed row awaiting review."""
 
@@ -383,7 +398,10 @@ class ImportedObservation(EncryptedFieldsMixin, models.Model):
     def is_open(self) -> bool:
         """Whether the observation still needs a reviewer decision."""
 
-        return self.review_status == self.ReviewStatus.UNREVIEWED
+        return self.review_status == self.ReviewStatus.UNREVIEWED or (
+            self.review_status == self.ReviewStatus.CORRECTED
+            and self.canonical_transaction_id is None
+        )
 
     def __str__(self) -> str:
         return f"{self.occurred_at or 'undated'} ({self.review_status})"

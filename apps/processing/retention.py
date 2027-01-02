@@ -4,12 +4,11 @@ from datetime import timedelta
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.audit import record_audit_event
 from apps.core.errors import InvalidRequestError
-from apps.observations.models import ImportedObservation
+from apps.observations.models import ImportedObservation, awaiting_decision
 
 from .models import SourceDocument
 from .sources import discard_source
@@ -72,12 +71,7 @@ def complete_review(document_id: Any, *, user: Any) -> bool:
     if not documents.filter(processing_status=SourceDocument.Status.READY_FOR_REVIEW).exists():
         return False
     document = documents.select_for_update().get()
-    statuses = ImportedObservation.ReviewStatus
-    undecided = ImportedObservation.objects.filter(
-        Q(review_status=statuses.UNREVIEWED)
-        | Q(review_status=statuses.CORRECTED, canonical_transaction=None),
-        source_document=document,
-    )
+    undecided = ImportedObservation.objects.filter(awaiting_decision(), source_document=document)
     if document.processing_status != SourceDocument.Status.READY_FOR_REVIEW or undecided.exists():
         return False
     document = transition_document(document.pk, user=user, status=SourceDocument.Status.CONFIRMED)

@@ -19,6 +19,7 @@ from .engine import CategoryDecision, CategorySource, classify
 from .models import Category, CategoryRule, MerchantAlias
 from .normalization import (
     MerchantSimilarity,
+    display_merchant,
     merchant_blind_index,
     normalize_merchant,
     rank_candidates,
@@ -65,8 +66,9 @@ def create_merchant_alias(
     )
     alias_record.encrypt_fields(
         {
-            "alias_encrypted": normalize_merchant(alias),
-            "normalized_merchant_encrypted": normalize_merchant(normalized_merchant),
+            # Kept as typed, because these are shown. The indexes above normalize.
+            "alias_encrypted": display_merchant(alias),
+            "normalized_merchant_encrypted": display_merchant(normalized_merchant),
         },
         key=encryption_key,
         key_version=key_version,
@@ -83,6 +85,17 @@ def create_merchant_alias(
         },
     )
     return alias_record
+
+
+@db_transaction.atomic
+def delete_merchant_alias(*, user: Any, alias_id: Any) -> None:
+    """Forget an alias. Transactions keep the category it already gave them."""
+
+    alias = MerchantAlias.objects.select_for_update().filter(user=user, pk=alias_id).first()
+    if alias is None:
+        raise InvalidRequestError("Merchant alias not found.")
+    record_audit_event(user=user, event_type="merchant_alias_deleted", obj=alias)
+    alias.delete()
 
 
 def find_merchant_alias(
@@ -134,7 +147,7 @@ def suggest_merchant_aliases(
     encryption_key: bytes,
     payment_instrument_id: Any | None = None,
     limit: int = 5,
-) -> tuple[MerchantSimilarity, ...]:
+) -> tuple[tuple[MerchantSimilarity, MerchantAlias], ...]:
     """Aliases that resemble this merchant without matching it exactly.
 
     The exact path is a blind-index lookup and costs one query. This is the
@@ -159,7 +172,10 @@ def suggest_merchant_aliases(
         except InvalidCiphertextError:
             # A row this key cannot read is not this user's to suggest.
             continue
-    return rank_candidates(merchant, by_name)[:limit]
+    # A name that normalizes the same is that merchant already, not a lookalike.
+    same = normalize_merchant(merchant)
+    ranked = [item for item in rank_candidates(merchant, by_name) if item.normalized != same]
+    return tuple((item, by_name[item.candidate]) for item in ranked[:limit])
 
 
 def rule_pattern_index(rule_type: str, value: str, *, user_id: Any, key: SearchKey | bytes) -> str:

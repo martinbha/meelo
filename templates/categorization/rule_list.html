@@ -18,7 +18,13 @@
               <td>{{ row.rule.get_rule_type_display }}</td>
               <td>{{ row.pattern|default:"—" }}</td>
               <td>{{ row.category }}</td>
-              <td>{% if row.rule.is_active %}Yes{% else %}No{% endif %}</td>
+              <td>
+                <form method="post" action="{% if row.rule.is_active %}{% url 'category-rule-disable' row.rule.pk %}{% else %}{% url 'category-rule-enable' row.rule.pk %}{% endif %}">
+                  {% csrf_token %}
+                  {% if row.rule.is_active %}On{% else %}Off{% endif %}
+                  <button type="submit" class="btn btn-outline-secondary">Turn {% if row.rule.is_active %}off{% else %}on{% endif %} <span class="visually-hidden">the rule for {{ row.pattern|default:row.category }}</span></button>
+                </form>
+              </td>
             </tr>
           {% endfor %}
         </tbody>
@@ -26,6 +32,36 @@
       </div>
     {% else %}
       <p>No rules yet. Correcting a category from review is how the first one gets written.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="aliases-heading">
+    <h2 id="aliases-heading">Merchant aliases</h2>
+    <p class="field-help">Other names for the same merchant. They are grouped together in the merchant report, and can suggest a category when no rule does.</p>
+    <p><a href="{% url 'merchant-alias-new' %}">Add an alias</a></p>
+    {% if aliases %}
+      <div class="table-responsive">
+      <table class="table">
+        <thead><tr><th>Name on the statement</th><th>Merchant</th><th>Files as</th><th>Remove</th></tr></thead>
+        <tbody>
+          {% for row in aliases %}
+            <tr>
+              <td>{{ row.name }}</td>
+              <td>{{ row.merchant }}</td>
+              <td>{{ row.category|default:"—" }}</td>
+              <td>
+                <form method="post" action="{% url 'merchant-alias-delete' row.alias.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-outline-danger">Remove <span class="visually-hidden">{{ row.name }}</span></button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <p>No aliases yet.</p>
     {% endif %}
   </section>
 {% endblock %}

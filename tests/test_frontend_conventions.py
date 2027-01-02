@@ -29,7 +29,14 @@ PAGES = sorted(
     if isinstance(name, str)
     and any(not parameters for _, parameters in [entry[0][0] for entry in entries])
     and name
-    not in {"health-check", "logout", "sessions-revoke-others", "recovery-codes-regenerate"}
+    not in {
+        "audit-verify",
+        "drafts-confirm",
+        "health-check",
+        "logout",
+        "recovery-codes-regenerate",
+        "sessions-revoke-others",
+    }
 )
 
 

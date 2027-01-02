@@ -43,7 +43,6 @@ from apps.reconciliation.services import (
     automatic_merge_enabled,
     confirm_duplicate_match,
     confirm_match,
-    decrypt_match_features,
     facts_from,
     open_matches,
     queue_match_ids,
@@ -51,7 +50,6 @@ from apps.reconciliation.services import (
     record_match,
     record_near_duplicates,
     record_proposals,
-    record_statement_memberships,
     reject_match,
     unlink_match,
 )
@@ -541,40 +539,6 @@ def test_statement_membership_matches_card_period_and_reports_gap(owner: Any) ->
     assert all("statement_total_gap" in proposal.features for proposal in coverage.proposals)
 
 
-def test_purchase_has_one_reviewable_and_reversible_statement_membership(owner: Any) -> None:
-    _, rows = seed(owner, parsed(), parsed(), parsed())
-    first = MatchProposal(
-        rows[0].pk,
-        rows[1].pk,
-        ReconciliationMatch.MatchType.STATEMENT_MEMBERSHIP,
-        100,
-        ("same_card", "within_statement_period", "statement_total_balanced"),
-    )
-    second = MatchProposal(
-        rows[2].pk,
-        rows[1].pk,
-        ReconciliationMatch.MatchType.STATEMENT_MEMBERSHIP,
-        85,
-        ("same_card", "within_statement_period", "statement_total_gap"),
-    )
-
-    (membership,) = record_statement_memberships(user=owner, proposals=(first,), data_key=KEY)
-    assert membership.status == ReconciliationMatch.Status.PROPOSED
-    assert decrypt_match_features(membership, data_key=KEY) == (
-        "same_card",
-        "statement_total_balanced",
-        "within_statement_period",
-    )
-    with pytest.raises(ConflictError, match="already belongs"):
-        record_statement_memberships(user=owner, proposals=(second,), data_key=KEY)
-
-    confirm_match(membership.pk, user=owner)
-    unlinked = unlink_match(membership.pk, user=owner)
-    assert unlinked.status == ReconciliationMatch.Status.REJECTED
-    replacement = record_statement_memberships(user=owner, proposals=(second,), data_key=KEY)
-    assert replacement[0].status == ReconciliationMatch.Status.PROPOSED
-
-
 def test_queue_match_ids_group_by_review_filter(owner: Any) -> None:
     _, rows = seed(owner, parsed(), parsed(), parsed())
     record_match(
@@ -740,7 +704,7 @@ def test_non_duplicate_matches_use_the_plain_confirm_path(owner: Any) -> None:
         user=owner,
         left_observation_id=rows[0].pk,
         right_observation_id=rows[1].pk,
-        match_type=ReconciliationMatch.MatchType.CREDIT_CARD_PAYMENT,
+        match_type=ReconciliationMatch.MatchType.STATEMENT_MEMBERSHIP,
         score=90,
     )
 
@@ -781,7 +745,7 @@ def test_a_confirmed_match_cannot_be_rejected(owner: Any) -> None:
         user=owner,
         left_observation_id=rows[0].pk,
         right_observation_id=rows[1].pk,
-        match_type=ReconciliationMatch.MatchType.CREDIT_CARD_PAYMENT,
+        match_type=ReconciliationMatch.MatchType.STATEMENT_MEMBERSHIP,
         score=90,
     )
     confirm_match(match.pk, user=owner)

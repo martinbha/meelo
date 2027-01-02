@@ -33,7 +33,6 @@ from apps.ledger.posting import (
     reverse_transaction_postings,
     transaction_net_minor,
 )
-from apps.ledger.rules import PostingRuleAccounts
 from apps.observations.models import ImportedObservation
 from apps.observations.review import accept_observation
 from apps.observations.services import import_parser_selection
@@ -45,7 +44,7 @@ from apps.parsing.contracts import (
 )
 from apps.parsing.registry import ParserSelection
 from apps.reconciliation.models import ReconciliationMatch
-from apps.reconciliation.services import confirm_match, record_match, unlink_match
+from apps.reconciliation.services import record_match, resolve_match, unlink_match
 from apps.reconciliation.transfers import confirm_internal_transfer
 from apps.reports.spending import monthly_spending, reportable_transactions
 from apps.transactions.deletion import DeletionNotConfirmedError, delete_transaction
@@ -320,7 +319,7 @@ def test_deletion_is_audited_with_counts_and_no_amounts(owner: Any, account: Any
 
     event = owner.audit_events.filter(event_type="transaction_deleted").get()
     assert event.metadata["reversal_entry_count"] == 2
-    assert event.metadata["reason"] == "Duplicate of the card row."
+    assert event.metadata["reason_length"] == len("Duplicate of the card row.")
     assert "4200" not in str(event.metadata)
     # Voiding through deletion is recorded as both: the void is the state
     # change, the deletion is what the person asked for.
@@ -399,10 +398,7 @@ def test_deleting_a_transfer_through_the_browser_releases_and_relinks_its_source
         match.pk,
         user=owner,
         data_key=data_key,
-        ledger_accounts=PostingRuleAccounts(
-            account=source_ledger,
-            transfer_account=destination_ledger,
-        ),
+        post=True,
     )
     assert LedgerEntry.objects.filter(transaction=transfer).count() == 2
 
@@ -467,7 +463,7 @@ def test_deleting_a_transfer_through_the_browser_releases_and_relinks_its_source
     replacement = CanonicalTransaction.objects.get(pk=outgoing.canonical_transaction_id)
     assert match.status == ReconciliationMatch.Status.CONFIRMED
     assert replacement.pk != transfer.pk
-    assert replacement.status == CanonicalTransaction.Status.DRAFT
+    assert replacement.status == CanonicalTransaction.Status.CONFIRMED
     assert replacement.source_idempotency_key != transfer.source_idempotency_key
     assert incoming.canonical_transaction_id == replacement.pk
 
@@ -505,7 +501,8 @@ def test_deleting_a_canonical_event_rejects_confirmed_future_match_types(
         features=("exact_amount",),
         data_key=data_key,
     )
-    confirm_match(match.pk, user=owner)
+    # Confirmed before confirming also recorded the money, so only one row is linked.
+    resolve_match(match, ReconciliationMatch.Status.CONFIRMED, user=owner)
 
     delete_transaction(transaction.pk, user=owner, confirmed=True, data_key=data_key)
 
@@ -539,18 +536,11 @@ def test_concurrent_delete_and_unlink_reverse_a_transfer_once_on_postgres(
         features=("exact_amount", "same_date"),
         data_key=data_key,
     )
-    source_ledger = make_ledger_accounts(owner, source_account, prefix="race-delete-src").account
-    destination_ledger = make_ledger_accounts(
-        owner, destination_account, prefix="race-delete-dst"
-    ).account
     transaction = confirm_internal_transfer(
         match.pk,
         user=owner,
         data_key=data_key,
-        ledger_accounts=PostingRuleAccounts(
-            account=source_ledger,
-            transfer_account=destination_ledger,
-        ),
+        post=True,
     )
     barrier = threading.Barrier(2)
 

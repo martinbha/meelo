@@ -8,7 +8,7 @@ shift
 case "$command_name" in
     cleanup_document_files|expire_document_retention|generate_reconciliation_candidates|\
     operational_status|process_document_jobs|prune_audit_events|purge_expired_exports|\
-    recover_processing_jobs|rotate_encryption_keys)
+    recover_processing_jobs|rotate_encryption_keys|verify_audit_log)
         ;;
     *)
         echo "Unsupported scheduled management command: $command_name" >&2

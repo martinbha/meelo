@@ -28,7 +28,7 @@ from typing import Any
 from django.db.models import Count, Q
 
 from apps.core.ownership import owned_queryset
-from apps.observations.models import ImportedObservation
+from apps.observations.models import ImportedObservation, awaiting_decision
 from apps.observations.queue import QueueFilter, queue_counts
 from apps.observations.risk import HIGH_RISK_THRESHOLD, LOW_CONFIDENCE_THRESHOLD
 from apps.processing.models import SourceDocument
@@ -136,11 +136,15 @@ _QUEUE_FILTER_LABELS: Mapping[str, str] = {
 
 
 def _review_statuses(user: Any) -> tuple[WorkItem, ...]:
-    counts = dict(
-        owned_queryset(ImportedObservation, user)
-        .values_list("review_status")
-        .annotate(total=Count("pk"))
+    statuses = ImportedObservation.ReviewStatus
+    rows = owned_queryset(ImportedObservation, user)
+    counts = dict(rows.values_list("review_status").annotate(total=Count("pk")))
+    # A corrected row nobody has accepted is still waiting, not finished.
+    waiting = rows.filter(awaiting_decision()).count()
+    counts[statuses.CORRECTED] = (
+        counts.get(statuses.CORRECTED, 0) + counts.get(statuses.UNREVIEWED, 0) - waiting
     )
+    counts[statuses.UNREVIEWED] = waiting
     return tuple(
         WorkItem(
             key=str(status),
@@ -166,9 +170,7 @@ def _confidence_bands(user: Any) -> tuple[WorkItem, ...]:
     the row that matters, and an average of 0.96 hides it.
     """
 
-    open_rows = owned_queryset(ImportedObservation, user).filter(
-        review_status=ImportedObservation.ReviewStatus.UNREVIEWED
-    )
+    open_rows = owned_queryset(ImportedObservation, user).filter(awaiting_decision())
     aggregated = open_rows.aggregate(
         high=Count("pk", filter=Q(overall_confidence__gte=HIGH_CONFIDENCE_THRESHOLD)),
         medium=Count(
@@ -249,12 +251,7 @@ def _documents(user: Any, *, limit: int = 25) -> tuple[DocumentBacklog, ...]:
         .annotate(
             total=Count("imported_observations"),
             unreviewed=Count(
-                "imported_observations",
-                filter=Q(
-                    imported_observations__review_status=(
-                        ImportedObservation.ReviewStatus.UNREVIEWED
-                    )
-                ),
+                "imported_observations", filter=awaiting_decision("imported_observations__")
             ),
             accepted=Count(
                 "imported_observations",
@@ -263,7 +260,8 @@ def _documents(user: Any, *, limit: int = 25) -> tuple[DocumentBacklog, ...]:
                         ImportedObservation.ReviewStatus.ACCEPTED,
                         ImportedObservation.ReviewStatus.CORRECTED,
                     ]
-                ),
+                )
+                & ~awaiting_decision("imported_observations__"),
             ),
             rejected=Count(
                 "imported_observations",

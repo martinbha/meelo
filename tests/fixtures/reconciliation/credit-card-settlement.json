@@ -3,7 +3,8 @@
   "description": "A card statement and the bank withdrawal that pays it. The purchases were already counted when they were made, so the payment is not spending — treating it as one would double every card purchase in the month.",
   "detect": "settlements",
   "accounts": [
-    "checking"
+    "checking",
+    "card"
   ],
   "documents": [
     {
@@ -18,6 +19,7 @@
           "currency": "KRW",
           "direction": "debit",
           "merchant": "8월 청구금액",
+          "account": "card",
           "is_settlement": true
         }
       ]

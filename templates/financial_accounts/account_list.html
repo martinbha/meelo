@@ -9,6 +9,13 @@
       Balances are derived from the ledger, not read from a screenshot.
     </p>
     <p><a href="{% url 'financial-account-new' %}">Add account</a></p>
+    {% for position in positions %}
+      <dl class="row-values" aria-label="Net worth in {{ position.currency }}">
+        <dt>You have</dt><dd>{{ position.assets_minor|money:position.currency }}</dd>
+        <dt>You owe</dt><dd>{{ position.liabilities_minor|money:position.currency }}</dd>
+        <dt>Net worth</dt><dd><strong>{{ position.net.format }}</strong> {{ position.currency }}</dd>
+      </dl>
+    {% endfor %}
     {% if rows %}
       <div class="table-responsive">
       <table class="table">

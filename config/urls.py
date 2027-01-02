@@ -16,7 +16,10 @@ from apps.categorization.views import (
     CategoryArchiveView,
     CategoryCorrectionView,
     CategoryListView,
+    CategoryRuleActiveView,
     CategoryRuleListView,
+    MerchantAliasCreateView,
+    MerchantAliasDeleteView,
 )
 from apps.core.setup_views import setup
 from apps.core.views import dashboard, health_check
@@ -67,14 +70,18 @@ from apps.reports.views import (
     WorkloadReportView,
 )
 from apps.transactions.views import (
+    DraftsConfirmView,
     ManualTransactionCreateView,
     ManualTransactionUpdateView,
+    TransactionConfirmView,
+    TransactionCorrectView,
     TransactionDeleteView,
     TransactionDetailView,
     TransactionListView,
 )
 from apps.users.views import (
     AccountSecurityView,
+    AuditVerifyView,
     OtherSessionsRevokeView,
     RecoveryCodeRegenerateView,
     SessionRevokeView,
@@ -135,11 +142,22 @@ urlpatterns = [
     ),
     path("transactions/", TransactionListView.as_view(), name="transaction-list"),
     path("transactions/new/", ManualTransactionCreateView.as_view(), name="transaction-new"),
+    path("transactions/confirm/", DraftsConfirmView.as_view(), name="drafts-confirm"),
+    path(
+        "transactions/<uuid:pk>/confirm/",
+        TransactionConfirmView.as_view(),
+        name="transaction-confirm",
+    ),
     path("transactions/<uuid:pk>/", TransactionDetailView.as_view(), name="transaction-detail"),
     path(
         "transactions/<uuid:pk>/category/",
         CategoryCorrectionView.as_view(),
         name="transaction-category",
+    ),
+    path(
+        "transactions/<uuid:pk>/correct/",
+        TransactionCorrectView.as_view(),
+        name="transaction-correct",
     ),
     path(
         "transactions/<uuid:pk>/edit/",
@@ -258,6 +276,24 @@ urlpatterns = [
     ),
     path("categories/", CategoryListView.as_view(), name="category-list"),
     path("rules/", CategoryRuleListView.as_view(), name="category-rule-list"),
+    path(
+        "rules/<uuid:pk>/enable/",
+        CategoryRuleActiveView.as_view(),
+        {"is_active": True},
+        name="category-rule-enable",
+    ),
+    path(
+        "rules/<uuid:pk>/disable/",
+        CategoryRuleActiveView.as_view(),
+        {"is_active": False},
+        name="category-rule-disable",
+    ),
+    path("rules/aliases/new/", MerchantAliasCreateView.as_view(), name="merchant-alias-new"),
+    path(
+        "rules/aliases/<uuid:pk>/delete/",
+        MerchantAliasDeleteView.as_view(),
+        name="merchant-alias-delete",
+    ),
     path("account/security/", AccountSecurityView.as_view(), name="account-security"),
     path(
         "account/security/sessions/<uuid:pk>/revoke/",
@@ -269,6 +305,7 @@ urlpatterns = [
         OtherSessionsRevokeView.as_view(),
         name="sessions-revoke-others",
     ),
+    path("account/security/audit/verify/", AuditVerifyView.as_view(), name="audit-verify"),
     path("account/security/totp/enroll/", TOTPEnrollView.as_view(), name="totp-enroll"),
     path("account/security/totp/disable/", TOTPDisableView.as_view(), name="totp-disable"),
     path("account/security/two-factor/", TwoFactorVerifyView.as_view(), name="two-factor-verify"),

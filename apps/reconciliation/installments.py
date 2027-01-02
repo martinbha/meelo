@@ -26,10 +26,7 @@ from apps.core.ownership import owned_queryset
 from apps.core.value_objects import Money
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
-from apps.ledger.chart import ensure_ledger_account_for, ensure_spending_account
-from apps.ledger.models import LedgerAccount, LedgerEntry
-from apps.ledger.posting import Posting, post_balanced_transaction
-from apps.transactions.lifecycle import is_posted, transition_transaction_status
+from apps.ledger.confirmation import confirm_transaction
 from apps.transactions.models import CanonicalTransaction
 from apps.transactions.money import read_money, store_money
 
@@ -220,69 +217,6 @@ def _lock(plan_id: Any, user: Any) -> InstallmentPlan:
     return plan
 
 
-class _Books:
-    """Posts the transactions of one plan, each at most once."""
-
-    def __init__(self, user: Any, *, data_key: bytes, key_version: int) -> None:
-        self.user = user
-        self.data_key = data_key
-        self.key_version = key_version
-
-    def account(self, financial_account: FinancialAccount) -> LedgerAccount:
-        return ensure_ledger_account_for(
-            financial_account,
-            name=financial_account.read_field("name_encrypted", key=self.data_key),
-            data_key=self.data_key,
-            key_version=self.key_version,
-        )
-
-    def spending(self) -> LedgerAccount:
-        return ensure_spending_account(
-            self.user, data_key=self.data_key, key_version=self.key_version
-        )
-
-    def post(
-        self, transaction: CanonicalTransaction, *, debit: LedgerAccount, credit: LedgerAccount
-    ) -> None:
-        if transaction.status == _Status.DRAFT:
-            transaction = transition_transaction_status(
-                transaction.pk,
-                user=self.user,
-                status=_Status.CONFIRMED,
-                data_key=self.data_key,
-            )
-        if is_posted(transaction):
-            return
-        amount = read_money(transaction, "amount_encrypted", data_key=self.data_key)
-        post_balanced_transaction(
-            transaction,
-            [
-                Posting(debit, LedgerEntry.EntryType.DEBIT, amount),
-                Posting(credit, LedgerEntry.EntryType.CREDIT, amount),
-            ],
-            data_key=self.data_key,
-            key_version=self.key_version,
-        )
-
-    def post_purchase(self, purchase: CanonicalTransaction) -> None:
-        self.post(purchase, debit=self.spending(), credit=self.account(purchase.financial_account))
-
-    def post_payment(
-        self, payment: CanonicalTransaction, *, liability: FinancialAccount, card: PaymentInstrument
-    ) -> None:
-        # The card app and the bank app both show a payment. The bank account it
-        # left is the transaction's own account in one and the card's configured
-        # settlement account in the other.
-        source = (
-            card.settlement_account
-            if payment.financial_account_id == liability.pk
-            else payment.financial_account
-        )
-        if source is None:
-            raise InstallmentError("Set the card's settlement account first.")
-        self.post(payment, debit=self.account(liability), credit=self.account(source))
-
-
 def available_payments(
     plan: InstallmentPlan, *, data_key: bytes
 ) -> list[tuple[CanonicalTransaction, Money]]:
@@ -362,9 +296,15 @@ def apply_payment(
         raise InstallmentError("That is more than is owed, or more than this payment has left.")
 
     card = _credit_card(plan.purchase)
-    books = _Books(user, data_key=data_key, key_version=key_version)
-    books.post_purchase(plan.purchase)
-    books.post_payment(payment, liability=plan.purchase.financial_account, card=card)
+    confirm_transaction(plan.purchase_id, user=user, data_key=data_key, key_version=key_version)
+    if payment.transfer_account_id is None:
+        # The card app and the bank app both show a payment, each from its side.
+        liability = plan.purchase.financial_account
+        payment.transfer_account = (
+            card.settlement_account if payment.financial_account_id == liability.pk else liability
+        )
+        payment.save(update_fields=["transfer_account", "updated_at"])
+    confirm_transaction(payment.pk, user=user, data_key=data_key, key_version=key_version)
     record = InstallmentPayment(user=user, plan=plan, payment=payment)
     record.encrypt_fields(
         {"amount_encrypted": encode_money(amount)}, key=data_key, key_version=key_version
@@ -488,9 +428,8 @@ def cancel_plan(
         refund.full_clean(validate_constraints=False)
         refund.save()
 
-    books = _Books(user, data_key=data_key, key_version=key_version)
-    books.post_purchase(purchase)
-    books.post(refund, debit=books.account(purchase.financial_account), credit=books.spending())
+    for item in (purchase, refund):
+        confirm_transaction(item.pk, user=user, data_key=data_key, key_version=key_version)
     plan.cancellation = refund
     plan.save(update_fields=["cancellation", "updated_at"])
     record_audit_event(

@@ -17,6 +17,7 @@ from apps.reconciliation.duplicates import find_duplicate_candidates
 from apps.reconciliation.models import ReconciliationMatch
 from apps.reconciliation.refunds import propose_refund_matches
 from apps.reconciliation.services import facts_from, record_duplicate_candidates
+from apps.reconciliation.shared_events import propose_shared_events
 from apps.reconciliation.transfers import propose_internal_transfers
 from apps.users.models import User
 
@@ -82,9 +83,29 @@ class Command(BaseCommand):
             )
 
         generated = list(
+            propose_shared_events(
+                user=user,
+                data_key=data_key,
+                key_version=user.encryption_key_version,
+                start_date=start,
+                end_date=end,
+            )
+        )
+        # A card row and a bank row of one purchase also score as duplicates.
+        # One question about a pair is enough, and this is the better answer.
+        paired = {
+            frozenset((match.left_observation_id, match.right_observation_id))
+            for match in generated
+        }
+        generated.extend(
             record_duplicate_candidates(
                 user=user,
-                candidates=find_duplicate_candidates(facts, search_key=search_key),
+                candidates=[
+                    candidate
+                    for candidate in find_duplicate_candidates(facts, search_key=search_key)
+                    if frozenset((candidate.left.observation_id, candidate.right.observation_id))
+                    not in paired
+                ],
                 data_key=data_key,
                 key_version=user.encryption_key_version,
             )

@@ -201,7 +201,9 @@ def test_a_correction_records_which_fields_changed_and_why(owner: Any, account: 
 
     event = owner.audit_events.filter(event_type="transaction_corrected").get()
     assert event.metadata["changed_fields"] == ["occurred_at"]
-    assert event.metadata["reason"].startswith("The receipt is dated")
+    assert event.metadata["reason_length"] > 0
+    assert "receipt" not in str(event.metadata)
+    assert "The receipt is dated" in corrected.notes_encrypted
 
 
 def test_a_correction_records_names_and_never_values(owner: Any, account: Any) -> None:

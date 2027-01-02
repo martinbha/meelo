@@ -12,6 +12,7 @@
         ({{ latest_run.created_at|date:"Y-m-d H:i" }})
       {% endif %}
     </p>
+    {% include 'processing/_near_duplicates.html' %}
     {% if has_image %}
     <form method="post" action="{% url 'document-reprocess' pk=document.pk %}" hx-boost="false">
       {% csrf_token %}
@@ -124,7 +125,7 @@
 
           {% if row.observation.canonical_transaction_id %}
             <p class="row-resolved">Recorded as a transaction. <a href="{% url 'transaction-category' row.observation.canonical_transaction_id %}">Review category</a></p>
-          {% elif row.observation.is_open or row.observation.review_status == "corrected" %}
+          {% elif row.observation.is_open %}
             <details class="row-edit">
               <summary>Correct fields</summary>
               <form method="post"

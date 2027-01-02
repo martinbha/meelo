@@ -6,14 +6,21 @@ from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
-from django.urls import reverse_lazy
+from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.generic import FormView, View
 
+from apps.categorization.services import (
+    decrypt_normalized_merchant,
+    find_merchant_alias,
+    suggest_merchant_aliases,
+)
 from apps.categorization.tree import with_descendants
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key, request_search_key
@@ -23,15 +30,20 @@ from apps.core.selection_labels import (
     financial_account_label,
     payment_instrument_label,
 )
+from apps.ledger.confirmation import confirm_transaction, posting_problem
 from apps.reports.spending import month_bounds, reportable_transactions
 from apps.users.forms import PasswordConfirmationForm
 
 from .classification import REFUND_TYPES, SPENDING_TYPES
 from .deletion import delete_transaction
-from .forms import ManualTransactionForm
+from .forms import ManualTransactionForm, TransactionCorrectionForm
 from .history import CATEGORY_SOURCE_LABELS, category_history, ledger_legs
+from .lifecycle import correct_confirmed_transaction
 from .models import CanonicalTransaction
 from .money import read_money
+
+#: Transactions shown per page.
+PAGE_SIZE = 50
 
 
 def _key_version(request: HttpRequest) -> int:
@@ -40,10 +52,31 @@ def _key_version(request: HttpRequest) -> int:
     return int(getattr(request.user, "encryption_key_version", 1))
 
 
+def _save(view: FormView, form: ManualTransactionForm) -> HttpResponse:  # type: ignore[type-arg]
+    """Save a draft, and confirm it as well when that is the button pressed."""
+
+    request = view.request
+    data_key, key_version = request_data_key(request), _key_version(request)
+    transaction = form.save(
+        data_key=data_key,
+        blind_index_key=request_search_key(request),
+        key_version=key_version,
+    )
+    if "confirm" not in request.POST:
+        messages.success(request, "Draft saved. Confirm it to include it in account balances.")
+    elif problem := posting_problem(transaction):
+        messages.warning(request, f"Saved as a draft, so no balance includes it yet. {problem}")
+    else:
+        confirm_transaction(
+            transaction.pk, user=request.user, data_key=data_key, key_version=key_version
+        )
+        messages.success(request, "Transaction confirmed.")
+    return redirect("transaction-detail", pk=transaction.pk)
+
+
 class ManualTransactionCreateView(LoginRequiredMixin, FormView):  # type: ignore[type-arg]
     template_name = "transactions/transaction_form.html"
     form_class = ManualTransactionForm
-    success_url = reverse_lazy("transaction-list")
 
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()
@@ -51,19 +84,12 @@ class ManualTransactionCreateView(LoginRequiredMixin, FormView):  # type: ignore
         return kwargs
 
     def form_valid(self, form: ManualTransactionForm) -> HttpResponse:
-        form.save(
-            data_key=request_data_key(self.request),
-            blind_index_key=request_search_key(self.request),
-            key_version=_key_version(self.request),
-        )
-        messages.success(self.request, "Transaction saved for review.")
-        return super().form_valid(form)
+        return _save(self, form)
 
 
 class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore[type-arg]
     template_name = "transactions/transaction_form.html"
     form_class = ManualTransactionForm
-    success_url = reverse_lazy("transaction-list")
     instance: CanonicalTransaction | None = None
 
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
@@ -79,8 +105,8 @@ class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore
             # submission is refused would only waste the person's typing.
             messages.info(
                 request,
-                "Only drafts can be edited. Change the category here, or delete this "
-                "transaction and enter it again.",
+                "Only drafts can be edited. Correct the dates or the category here, or delete "
+                "this transaction and enter it again.",
             )
             return redirect("transaction-detail", pk=self.instance.pk)
         return super().dispatch(request, *args, **kwargs)  # type: ignore[return-value]
@@ -96,13 +122,7 @@ class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore
         return kwargs
 
     def form_valid(self, form: ManualTransactionForm) -> HttpResponse:
-        form.save(
-            data_key=request_data_key(self.request),
-            blind_index_key=request_search_key(self.request),
-            key_version=_key_version(self.request),
-        )
-        messages.success(self.request, "Transaction updated.")
-        return super().form_valid(form)
+        return _save(self, form)
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -112,12 +132,17 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
 
     def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         assert request.user.pk is not None
-        rows = owned_queryset(CanonicalTransaction, request.user).select_related(
-            "category", "payment_instrument"
-        )
+        owned = owned_queryset(CanonicalTransaction, request.user)
+        rows = owned.select_related("category", "payment_instrument")
         if "category" in request.GET:
             rows = self._drill_down(request, rows)
-        transactions = list(rows)
+        if request.GET.get("status") in CanonicalTransaction.Status.values:
+            rows = rows.filter(status=request.GET["status"])
+        # Paged before anything is decrypted: every row shown costs up to four
+        # decryptions, and a few years of history would cost thousands.
+        ordered = rows.order_by(*CanonicalTransaction._meta.ordering, "pk")
+        page = Paginator(ordered, PAGE_SIZE).get_page(request.GET.get("page"))
+        transactions: list[Any] = list(page.object_list)
         if transactions:
             key = request_data_key(request)
             for item in transactions:
@@ -133,7 +158,18 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
                     if item.payment_instrument
                     else ""
                 )
-        return render(request, self.template_name, {"transactions": transactions})
+        query = request.GET.copy()
+        query.pop("page", None)
+        return render(
+            request,
+            self.template_name,
+            {
+                "transactions": transactions,
+                "page": page,
+                "query": query.urlencode(),
+                "draft_count": owned.filter(status=CanonicalTransaction.Status.DRAFT).count(),
+            },
+        )
 
     def _drill_down(self, request: HttpRequest, rows: Any) -> Any:
         """The transactions behind one line of a spending report.
@@ -164,6 +200,95 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
         else:
             rows = rows.filter(category_id__in=with_descendants(request.user, category))
         return rows.select_related("category", "payment_instrument")
+
+
+class TransactionConfirmView(LoginRequiredMixin, View):
+    """Confirm one draft, so it reaches the ledger and the account balances."""
+
+    def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
+        transaction = get_owned_object_or_404(CanonicalTransaction, request.user, pk=pk)
+        try:
+            confirm_transaction(
+                transaction.pk,
+                user=request.user,
+                data_key=request_data_key(request),
+                key_version=_key_version(request),
+            )
+        except ApplicationError as error:
+            messages.error(request, error.public_message)
+        else:
+            messages.success(request, "Transaction confirmed.")
+        return redirect("transaction-detail", pk=transaction.pk)
+
+
+class TransactionCorrectView(LoginRequiredMixin, View):
+    """Change a confirmed transaction's dates, and keep the reason."""
+
+    def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
+        transaction = self._confirmed(request, pk)
+        initial = {"occurred_at": transaction.occurred_at, "posted_at": transaction.posted_at}
+        return self._page(request, transaction, TransactionCorrectionForm(initial=initial))
+
+    def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
+        transaction = self._confirmed(request, pk)
+        form = TransactionCorrectionForm(request.POST)
+        if not form.is_valid():
+            return self._page(request, transaction, form, status=400)
+        _, changed = correct_confirmed_transaction(
+            transaction.pk,
+            user=request.user,
+            data_key=request_data_key(request),
+            key_version=_key_version(request),
+            **form.cleaned_data,
+        )
+        if changed:
+            messages.success(request, "The correction was saved.")
+        else:
+            messages.info(request, "Nothing was changed.")
+        return redirect("transaction-detail", pk=transaction.pk)
+
+    def _confirmed(self, request: HttpRequest, pk: Any) -> CanonicalTransaction:
+        found: CanonicalTransaction = get_owned_object_or_404(
+            CanonicalTransaction,
+            request.user,
+            pk=pk,
+            status=CanonicalTransaction.Status.CONFIRMED,
+        )
+        return found
+
+    def _page(
+        self, request: HttpRequest, transaction: CanonicalTransaction, form: Any, status: int = 200
+    ) -> HttpResponse:
+        return render(
+            request,
+            "transactions/transaction_correct.html",
+            {"transaction": transaction, "form": form},
+            status=status,
+        )
+
+
+class DraftsConfirmView(LoginRequiredMixin, View):
+    """Confirm every draft that says enough, because its owner asked for all of them."""
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        data_key, key_version = request_data_key(request), _key_version(request)
+        confirmed = left = 0
+        for draft in owned_queryset(CanonicalTransaction, request.user).filter(
+            status=CanonicalTransaction.Status.DRAFT
+        ):
+            try:
+                confirm_transaction(
+                    draft.pk, user=request.user, data_key=data_key, key_version=key_version
+                )
+                confirmed += 1
+            except (ApplicationError, ValidationError):
+                left += 1
+        messages.success(request, f"{confirmed} transaction(s) confirmed.")
+        if left:
+            messages.warning(
+                request, f"{left} draft(s) need more detail. Open each one to see what is missing."
+            )
+        return redirect(f"{reverse('transaction-list')}?status=draft")
 
 
 class TransactionDeleteView(LoginRequiredMixin, View):
@@ -266,11 +391,52 @@ class TransactionDetailView(LoginRequiredMixin, View):
                     if transaction.payment_instrument
                     else ""
                 ),
+                "other_account": (
+                    financial_account_label(
+                        transaction.transfer_account, user=request.user, data_key=data_key
+                    )
+                    if transaction.transfer_account
+                    else ""
+                ),
+                "posting_problem": (
+                    posting_problem(transaction)
+                    if transaction.status == CanonicalTransaction.Status.DRAFT
+                    else ""
+                ),
                 "legs": ledger_legs(transaction, data_key=data_key),
                 "history": category_history(transaction, user=request.user, data_key=data_key),
                 **_sources(transaction, request.user, data_key),
+                **_merchant_identity(request, transaction, data_key),
             },
         )
+
+
+def _merchant_identity(
+    request: HttpRequest, transaction: CanonicalTransaction, data_key: bytes
+) -> dict[str, Any]:
+    """The merchant this name is an alias of, or the ones it resembles."""
+
+    merchant = transaction.read_field("merchant_encrypted", key=data_key)
+    if not transaction.merchant_blind_index or not merchant:
+        return {}
+    card_id = transaction.payment_instrument_id
+    alias = find_merchant_alias(
+        user=request.user,
+        merchant=merchant,
+        blind_index_key=request_search_key(request),
+        payment_instrument_id=card_id,
+    )
+    if alias is not None:
+        return {"known_as": decrypt_normalized_merchant(alias, encryption_key=data_key)}
+    return {
+        "similar_merchants": suggest_merchant_aliases(
+            user=request.user,
+            merchant=merchant,
+            encryption_key=data_key,
+            payment_instrument_id=card_id,
+            limit=3,
+        )
+    }
 
 
 def _sources(transaction: CanonicalTransaction, user: Any, data_key: bytes) -> dict[str, Any]:

@@ -42,3 +42,28 @@ class CategoryCorrectionForm(forms.Form):
             self.fields["category"].set_label_builder(  # type: ignore[attr-defined]
                 lambda category: category_label(category, user=user, data_key=data_key)
             )
+
+
+class MerchantAliasForm(forms.Form):
+    """Another name a merchant goes by, and optionally where to file it."""
+
+    alias = forms.CharField(
+        max_length=200, label="Name on the statement", help_text="As the bank or card prints it."
+    )
+    merchant = forms.CharField(
+        max_length=200, label="Merchant", help_text="The name you want it grouped under."
+    )
+    default_category = ReadableModelChoiceField(
+        queryset=Category.objects.none(),
+        required=False,
+        label="Category",
+        help_text="Used when no rule decides first.",
+    )
+
+    def __init__(self, *args: Any, user: Any, data_key: bytes, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        field: Any = self.fields["default_category"]
+        field.queryset = selectable(Category, user)
+        field.set_label_builder(
+            lambda category: category_label(category, user=user, data_key=data_key)
+        )

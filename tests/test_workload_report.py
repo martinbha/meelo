@@ -18,12 +18,12 @@ from django.urls import reverse
 
 from apps.core.key_management import provision_user_data_key
 from apps.observations.models import ImportedObservation
-from apps.observations.queue import QueueFilter, queue_counts
+from apps.observations.queue import QueueFilter, open_observations, queue_counts
 from apps.reconciliation.models import ReconciliationMatch
 from apps.reconciliation.services import queue_match_ids, record_match, reject_match
 from apps.reports.workload import HIGH_CONFIDENCE_THRESHOLD, outstanding_work
 from apps.transactions.models import CanonicalTransaction
-from tests.factories import make_document, make_ocr_run, make_user
+from tests.factories import make_account, make_document, make_ocr_run, make_transaction, make_user
 
 pytestmark = pytest.mark.django_db
 
@@ -300,14 +300,23 @@ def test_screenshots_are_listed_with_their_progress(owner: Any) -> None:
     assert not backlog.is_complete
 
 
-def test_a_corrected_row_counts_as_accepted(owner: Any) -> None:
+def test_a_corrected_row_waits_until_it_is_accepted(owner: Any) -> None:
     document = make_document(owner, file_sha256="1" * 64)
-    make_row(owner, document=document, review_status=_Status.CORRECTED)
+    row = make_row(owner, document=document, review_status=_Status.CORRECTED)
 
-    backlog = outstanding_work(owner).documents[0]
+    work = outstanding_work(owner)
+    assert work.unreviewed_count == 1
+    assert (work.documents[0].unreviewed, work.documents[0].accepted) == (1, 0)
+    assert list(open_observations(owner)) == [row]
 
-    assert backlog.accepted == 1
-    assert backlog.is_complete
+    row.canonical_transaction = make_transaction(owner, make_account(owner))
+    row.save(update_fields=["canonical_transaction"])
+
+    work = outstanding_work(owner)
+    assert work.unreviewed_count == 0
+    assert work.documents[0].accepted == 1
+    assert work.documents[0].is_complete
+    assert not open_observations(owner).exists()
 
 
 def test_incomplete_screenshots_are_listed_first(owner: Any) -> None:

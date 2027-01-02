@@ -22,7 +22,7 @@ from django.db.models import Case, IntegerField, QuerySet, Value, When
 
 from apps.core.ownership import owned_queryset
 
-from .models import ImportedObservation
+from .models import ImportedObservation, awaiting_decision
 from .risk import HIGH_RISK_THRESHOLD, LOW_CONFIDENCE_THRESHOLD, score_flags
 
 DEFAULT_PAGE_SIZE = 25
@@ -97,9 +97,7 @@ class QueuePage:
 def open_observations(user: Any) -> QuerySet[ImportedObservation]:
     """Every observation still awaiting a decision, scoped to its owner."""
 
-    return owned_queryset(ImportedObservation, user).filter(
-        review_status=ImportedObservation.ReviewStatus.UNREVIEWED
-    )
+    return owned_queryset(ImportedObservation, user).filter(awaiting_decision())
 
 
 def _match_pks(match_ids: Mapping[str, Sequence[Any]], name: QueueFilter) -> list[Any]:

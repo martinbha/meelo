@@ -34,6 +34,7 @@ from apps.parsing.contracts import ParsedObservation, TransactionDirection
 from apps.parsing.institutions import INSTITUTION_PARSER_CLASSES
 from apps.parsing.registry import ParserSelection
 from apps.processing.models import SourceDocument
+from apps.reconciliation.matching import classify_card_charge
 from apps.transactions.models import CanonicalTransaction
 
 from .models import ImportedObservation
@@ -172,7 +173,12 @@ def _card_type(parsed: ParsedObservation, source: str) -> str:
         and not parsed.confidence_factors.get("institution_fallback")
     ):
         if parsed.direction == TransactionDirection.DEBIT:
-            return kinds.PURCHASE
+            charge = classify_card_charge(
+                counterparty=parsed.counterparty or "", label=parsed.merchant or ""
+            )
+            if charge.needs_review:
+                return kinds.UNKNOWN
+            return charge.transaction_type or kinds.PURCHASE
         if parsed.direction == TransactionDirection.CREDIT:
             return kinds.REFUND
     return kinds.UNKNOWN

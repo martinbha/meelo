@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any
 
 from apps.core.ownership import owned_queryset
@@ -19,11 +20,15 @@ from apps.transactions.money import read_money
 from .duplicates import ObservationFacts
 from .matching import (
     SETTLEMENT_WINDOW,
+    SettlementCoverage,
     match_credit_card_settlement,
     match_statement_membership,
+    summarize_settlement,
 )
 
 EXACT_PAYMENT = "amount_matches_statement"
+PAID_EARLY = timedelta(days=19)
+PAID_LATE = timedelta(days=10)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,14 +49,35 @@ class StatementSummary:
     purchases: Money | None
     purchase_count: int
     payments: tuple[StatementPayment, ...]
+    #: Fees and interest billed in the period, which are spending too.
+    charges: Money
+    #: Refunds in the period, which the total already allows for.
+    refunded: Money
+    coverage: SettlementCoverage
 
     @property
     def gap(self) -> Money | None:
-        return self.total - self.purchases if self.purchases is not None else None
+        if self.purchases is None:
+            return None
+        return self.total - (self.purchases + self.charges - self.refunded)
+
+    @property
+    def outstanding(self) -> Money:
+        """What is left to pay, never less than nothing."""
+
+        return Money(max(self.coverage.outstanding_minor, 0), self.total.currency)
 
     @property
     def is_paid(self) -> bool:
-        return any(payment.is_exact for payment in self.payments)
+        return self.coverage.is_settled
+
+    @property
+    def payment_state(self) -> str:
+        if self.coverage.is_overpaid:
+            return "Paid, with money left over"
+        if self.coverage.is_settled:
+            return "Paid"
+        return "Partly paid" if self.coverage.is_partially_settled else "Not paid yet"
 
 
 def statement_facts(statement: CardStatement, total: Money) -> ObservationFacts:
@@ -93,6 +119,31 @@ def _recorded(statement: CardStatement, kind: str) -> Any:
         .filter(transaction_type=kind, currency=statement.currency)
         .exclude(status=CanonicalTransaction.Status.VOIDED)
     )
+
+
+def _paid_for(statement: CardStatement, paid_at: date) -> bool:
+    """Whether a payment is near enough to this due date to be for this month.
+
+    The two margins add up to one month, so a monthly payment counts towards one
+    statement and never towards its neighbours.
+    """
+
+    return statement.due_date - PAID_EARLY <= paid_at <= statement.due_date + PAID_LATE
+
+
+def _card_amounts(
+    statement: CardStatement, kind: str, period: tuple[date, date], *, data_key: bytes
+) -> list[int]:
+    """Amounts of one type on this statement's card, over a range of days."""
+
+    if statement.payment_instrument is None:
+        return []
+    return [
+        read_money(row, "amount_encrypted", data_key=data_key).amount_minor
+        for row in _recorded(statement, kind).filter(
+            payment_instrument=statement.payment_instrument, occurred_at__range=period
+        )
+    ]
 
 
 def summarize_statement(statement: CardStatement, *, data_key: bytes) -> StatementSummary:
@@ -146,7 +197,35 @@ def summarize_statement(statement: CardStatement, *, data_key: bytes) -> Stateme
         )
         if proposal is not None:
             payments.append(StatementPayment(row, amount, EXACT_PAYMENT in proposal.features))
-    return StatementSummary(statement, total, purchases, count, tuple(payments))
+
+    in_period = (statement.period_start, statement.period_end)
+    fees = _card_amounts(statement, kinds.FEE, in_period, data_key=data_key)
+    interest = _card_amounts(statement, kinds.INTEREST, in_period, data_key=data_key)
+    refunded = _card_amounts(statement, kinds.REFUND, in_period, data_key=data_key)
+    # A refund after the statement closed lowers what is owed; one inside the
+    # period is already in its total.
+    later = (statement.period_end + timedelta(days=1), statement.due_date)
+    settlement = summarize_settlement(
+        statement_minor=total.amount_minor,
+        payments=[
+            payment.amount.amount_minor
+            for payment in payments
+            if payment.is_exact or _paid_for(statement, payment.transaction.occurred_at)
+        ],
+        refunds=_card_amounts(statement, kinds.REFUND, later, data_key=data_key),
+        fees=fees,
+        interest=interest,
+    )
+    return StatementSummary(
+        statement,
+        total,
+        purchases,
+        count,
+        tuple(payments),
+        charges=Money(settlement.reportable_expense_minor, statement.currency),
+        refunded=Money(sum(refunded), statement.currency),
+        coverage=settlement,
+    )
 
 
 def summarize_statements(user: Any, *, data_key: bytes) -> Iterable[StatementSummary]:

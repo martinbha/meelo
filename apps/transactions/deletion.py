@@ -32,7 +32,7 @@ from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, InvalidRequestError
 from apps.ledger.posting import reverse_transaction_postings
 
-from .lifecycle import transition_transaction_status
+from .lifecycle import add_note, transition_transaction_status
 from .models import CanonicalTransaction
 
 
@@ -143,6 +143,9 @@ def delete_transaction(
         data_key=data_key,
     )
 
+    add_note(transaction, "Deleted", reason, data_key=data_key, key_version=key_version)
+    transaction.save(update_fields=["notes_encrypted", "updated_at"])
+
     applied_match_types = {
         ReconciliationMatch.MatchType.DEBIT_CARD_BANK_MATCH,
         ReconciliationMatch.MatchType.CREDIT_CARD_PAYMENT,
@@ -177,13 +180,13 @@ def delete_transaction(
         user=user,
         event_type="transaction_deleted",
         obj=transaction,
-        # Counts and a reason. No amounts, no merchant, no account name —
+        # Counts only. No amounts, no merchant, no account name —
         # specification 23 keeps financial plaintext out of the audit log, and a
         # deletion record is not an exception to that.
         metadata={
             "reversal_entry_count": len(reversals),
             "released_observation_count": released,
-            "reason": reason.strip()[:200],
+            "reason_length": len(reason.strip()),
         },
     )
     return DeletionResult(
