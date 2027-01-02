@@ -14,6 +14,7 @@ from django import forms
 
 from apps.core.form_fields import ReadableModelChoiceField
 from apps.core.ownership import owned_queryset
+from apps.core.value_objects import Money
 from apps.observations.models import ImportedObservation
 from apps.observations.selection_labels import observation_label
 
@@ -60,3 +61,56 @@ class ManualLinkForm(forms.Form):
         if left is not None and right is not None and left.pk == right.pk:
             raise forms.ValidationError("A link needs two different rows.")
         return cleaned
+
+
+class InstallmentPlanForm(forms.Form):
+    """How many months a purchase was split over."""
+
+    months = forms.IntegerField(min_value=2, max_value=60, label="Number of months")
+
+
+class InstallmentPaymentForm(forms.Form):
+    """A recorded card payment, and how much of it went towards one plan."""
+
+    payment = forms.ChoiceField(label="Card payment")
+    amount = forms.DecimalField(
+        max_digits=18,
+        help_text="Enter everything that is left to record an early payoff.",
+        widget=forms.NumberInput(attrs={"step": "any"}),
+    )
+
+    def __init__(self, *args: Any, payments: Any, currency: str, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.currency = currency
+        self.fields["payment"].choices = [  # type: ignore[attr-defined]
+            (str(item.pk), f"{item.occurred_at} · {left.format()} available")
+            for item, left in payments
+        ]
+
+    def clean_amount(self) -> Money:
+        entered = self.cleaned_data["amount"]
+        amount = Money.from_decimal(entered, self.currency)
+        if amount.decimal_amount != entered or amount.amount_minor <= 0:
+            raise forms.ValidationError("Enter a valid amount in the purchase currency.")
+        return amount
+
+
+class InstallmentCancelForm(forms.Form):
+    """When the rest was cancelled, or the refund that already says so."""
+
+    refund = forms.ChoiceField(required=False, label="Refund already recorded")
+    occurred_at = forms.DateField(
+        label="Cancelled on",
+        widget=forms.DateInput(attrs={"type": "date"}),
+        help_text="Used only when a new refund is recorded.",
+    )
+
+    def __init__(self, *args: Any, refunds: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["refund"].choices = [  # type: ignore[attr-defined]
+            ("", "None. Record the unpaid part as a refund"),
+            *(
+                (str(item.pk), f"{item.occurred_at} · {amount.format()}")
+                for item, amount in refunds
+            ),
+        ]

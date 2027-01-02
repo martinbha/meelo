@@ -1,0 +1,64 @@
+{% extends base_template %}
+{% block title %}Installment plan · Finance workspace{% endblock %}
+
+{% block content %}
+  <section aria-labelledby="installment-heading">
+    <h1 id="installment-heading">{{ merchant|default:"Purchase" }}</h1>
+    <dl class="row-values">
+      <dt>Purchase</dt><dd><a href="{% url 'transaction-detail' plan.purchase_id %}">{{ plan.purchase.occurred_at }} · {{ state.purchase.format }}</a></dd>
+      <dt>Months</dt><dd>{{ plan.months }}</dd>
+      <dt>Paid</dt><dd>{{ state.paid.format }}</dd>
+      {% if state.is_cancelled %}<dt>Cancelled</dt><dd><a href="{% url 'transaction-detail' plan.cancellation_id %}">{{ state.cancelled.format }}</a></dd>{% endif %}
+      <dt>Left to pay</dt><dd>{{ state.outstanding.format }}</dd>
+      <dt>Status</dt><dd><span class="status-badge status-{% if state.is_open %}pending{% else %}confirmed{% endif %}">{{ state.label }}</span></dd>
+    </dl>
+
+    <h2>Payments</h2>
+    <ul>
+      {% for item in state.payments %}
+        <li>
+          <form method="post" class="inline-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove">
+            <input type="hidden" name="record" value="{{ item.record.pk }}">
+            <a href="{% url 'transaction-detail' item.record.payment_id %}">{{ item.record.payment.occurred_at }}</a> · {{ item.amount.format }}
+            {% if not state.is_cancelled %}<button type="submit" class="secondary">Remove</button>{% endif %}
+          </form>
+        </li>
+      {% empty %}
+        <li>None yet.</li>
+      {% endfor %}
+    </ul>
+
+    {% if state.is_open %}
+      <h2>Apply a card payment</h2>
+      {% if has_payments %}
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="pay">
+          {{ payment_form.as_p }}
+          <button type="submit">Apply payment</button>
+        </form>
+      {% else %}
+        <p class="empty-state">No card payment after this purchase has been recorded for this card.</p>
+      {% endif %}
+
+      <h2>Cancel the rest</h2>
+      <p>Records the unpaid {{ state.outstanding.format }} as a refund, so it no longer counts as spending or as owed.</p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="cancel">
+        {{ cancel_form.as_p }}
+        <button type="submit" class="destructive">Cancel plan</button>
+      </form>
+      <p class="field-help">Applying a payment or cancelling confirms the purchase and posts it to the card's balance. A confirmed purchase can no longer be edited.</p>
+
+      {% if upcoming %}
+        <h2>Expected</h2>
+        <p class="field-help">Equal parts, without interest. Check the exact amounts with your issuer.</p>
+        <ul>{% for month, amount in upcoming %}<li>{{ month|date:"F Y" }} · {{ amount.format }}</li>{% endfor %}</ul>
+      {% endif %}
+    {% endif %}
+    <p><a href="{% url 'installment-list' %}">Back to installments</a></p>
+  </section>
+{% endblock %}

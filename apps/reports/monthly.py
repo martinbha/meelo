@@ -6,7 +6,7 @@ from typing import Any
 
 from apps.categorization.models import Category
 from apps.core.value_objects import Money
-from apps.observations.models import ImportedObservation
+from apps.reconciliation.installments import live_plans, plan_state
 
 from .activity import instrument_activity
 from .breakdown import category_breakdown
@@ -73,31 +73,14 @@ def monthly_context(
             )
 
     schedules = []
-    seen = set()
-    plans = ImportedObservation.objects.filter(
-        user=user,
-        installment_months__gt=1,
-        canonical_transaction__in=reportable_transactions(user, end=end).filter(
-            currency=currency, transaction_type="purchase"
-        ),
-    ).select_related("canonical_transaction")
-    for row in plans:
-        purchase = row.canonical_transaction
-        if purchase is None or purchase.pk in seen or not row.installment_months:
-            continue
-        seen.add(purchase.pk)
-        elapsed = (
-            (start.year - purchase.occurred_at.year) * 12 + start.month - purchase.occurred_at.month
-        )
-        if elapsed >= row.installment_months - 1:
-            continue
-        total = amount_in(purchase, data_key=key, currency=currency)
-        base, extra = divmod(total.amount_minor, row.installment_months)
-        payments = [
-            (shift_month(start, i - elapsed), Money(base + int(i < extra), currency))
-            for i in range(elapsed + 1, min(elapsed + 13, row.installment_months))
-        ]
-        schedules.append((purchase.read_field("merchant_encrypted", key=key), payments))
+    for plan in live_plans(user).filter(
+        purchase__currency=currency, purchase__occurred_at__lte=end
+    ):
+        upcoming = plan_state(plan, data_key=key).upcoming(start)[:12]
+        if upcoming:
+            schedules.append(
+                (plan, plan.purchase.read_field("merchant_encrypted", key=key), upcoming)
+            )
     return {
         "previous_month": previous,
         "previous_net": Money(prior.net_spending_minor, currency),

@@ -42,6 +42,11 @@ from apps.processing.views import (
     UploadDetailView,
     UploadListView,
 )
+from apps.reconciliation.installment_views import (
+    InstallmentCreateView,
+    InstallmentDetailView,
+    InstallmentListView,
+)
 from apps.reconciliation.views import (
     MatchActionView,
     MatchDetailView,
@@ -167,6 +172,13 @@ urlpatterns = [
         "observations/<uuid:pk>/<str:action>/",
         ObservationActionView.as_view(),
         name="observation-action",
+    ),
+    path("installments/", InstallmentListView.as_view(), name="installment-list"),
+    path("installments/<uuid:pk>/", InstallmentDetailView.as_view(), name="installment-detail"),
+    path(
+        "transactions/<uuid:pk>/installments/",
+        InstallmentCreateView.as_view(),
+        name="installment-new",
     ),
     path("statements/", StatementListView.as_view(), name="statement-list"),
     path("reconciliation/", MatchQueueView.as_view(), name="match-queue"),

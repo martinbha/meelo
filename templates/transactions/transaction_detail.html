@@ -28,6 +28,19 @@
       <a href="{% url 'transaction-list' %}">Back to transactions</a>
     </p>
 
+    {% if installment_plan and transaction.status != 'voided' %}
+      <p><a href="{% url 'installment-detail' installment_plan.pk %}">Installment plan · {{ installment_plan.months }} months</a></p>
+    {% elif installment_form %}
+      <details>
+        <summary>Paid in installments?</summary>
+        <form method="post" action="{% url 'installment-new' transaction.pk %}">
+          {% csrf_token %}
+          {{ installment_form.as_p }}
+          <button type="submit">Track installments</button>
+        </form>
+      </details>
+    {% endif %}
+
     <h2>Ledger entries</h2>
     {% if legs %}
       <div class="table-scroll">

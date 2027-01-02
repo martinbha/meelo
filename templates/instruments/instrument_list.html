@@ -4,7 +4,7 @@
 {% block content %}
   <section aria-labelledby="instruments-heading">
     <h1 id="instruments-heading">Payment instruments</h1>
-    <p><a href="{% url 'instrument-new' %}">Add card</a> · <a href="{% url 'statement-list' %}">Card statements</a></p>
+    <p><a href="{% url 'instrument-new' %}">Add card</a> · <a href="{% url 'statement-list' %}">Card statements</a> · <a href="{% url 'installment-list' %}">Installments</a></p>
     {% if rows %}
       <table>
         <thead>

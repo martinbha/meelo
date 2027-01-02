@@ -19,10 +19,11 @@
     {% for name, amount in recurring %}<p>{{ name }} · {{ amount.format }}</p>{% endfor %}
   {% endif %}
   {% if schedules %}
-    <h2>Estimated installments over the next 12 months</h2>
-    <p>Assumes equal payments starting in the purchase month, without interest. Verify the full purchase amount and dates with your issuer. Estimates are excluded from spending totals.</p>
-    {% for name, payments in schedules %}
+    <h2>Installments over the next 12 months</h2>
+    <p>Assumes equal payments starting in the purchase month, without interest. Check the amounts with your issuer. The purchase already counted as spending, so these do not count again.</p>
+    {% for plan, name, payments in schedules %}
       <details><summary>{{ name }}</summary>
+        <p><a href="{% url 'installment-detail' plan.pk %}">Open plan</a></p>
         {% for month, amount in payments %}<p>{{ month|date:"F Y" }} · {{ amount.format }}</p>{% endfor %}
       </details>
     {% endfor %}

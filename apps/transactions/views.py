@@ -286,7 +286,9 @@ def _sources(transaction: CanonicalTransaction, user: Any, data_key: bytes) -> d
     """
 
     from apps.observations.selection_labels import observation_label
-    from apps.reconciliation.models import ReconciliationMatch
+    from apps.reconciliation.forms import InstallmentPlanForm
+    from apps.reconciliation.installments import can_have_plan
+    from apps.reconciliation.models import InstallmentPlan, ReconciliationMatch
 
     observations = list(
         transaction.observations.filter(user_id=user.pk).order_by("created_at", "row_index")
@@ -294,7 +296,12 @@ def _sources(transaction: CanonicalTransaction, user: Any, data_key: bytes) -> d
     matches = ReconciliationMatch.objects.filter(
         Q(left_observation__in=observations) | Q(right_observation__in=observations), user=user
     )
+    plan = InstallmentPlan.objects.filter(purchase=transaction).first()
     return {
+        "installment_plan": plan,
+        "installment_form": (
+            InstallmentPlanForm() if plan is None and can_have_plan(transaction) else None
+        ),
         "sources": [
             {
                 "observation": observation,
