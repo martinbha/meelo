@@ -1,5 +1,6 @@
 """Owner-scoped setup for the accounts, cards and categories used in review."""
 
+from copy import copy
 from decimal import Decimal
 from typing import Any
 
@@ -9,12 +10,18 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from apps.categorization.models import Category
 from apps.financial_accounts.models import FinancialAccount
+from apps.financial_accounts.opening_balances import (
+    correct_opening_balance,
+    stored_opening_balance,
+)
 from apps.instruments.models import PaymentInstrument
+from apps.ledger.chart import FINANCIAL_ACCOUNT_LEDGER_TYPES
 from apps.ledger.models import LedgerAccount
 
 from .audit import record_audit_event
@@ -23,16 +30,49 @@ from .encrypted_values import encode_money
 from .key_scope import request_data_key, request_search_key
 from .names import name_index, named_choices
 from .ownership import get_owned_object_or_404, selectable
-from .searchable import institution_index
+from .searchable import identifier_index, institution_index
 from .value_objects import Money
+
+
+def check_decimal_places(form: forms.Form, field: str, currency: str | None) -> None:
+    """Refuse an amount its currency cannot hold, rather than rounding it."""
+
+    amount = form.cleaned_data.get(field)
+    if amount is None or not currency:
+        return
+    if Money.from_decimal(amount, currency).decimal_amount != amount:
+        form.add_error(field, "Check the decimal places for this currency.")
 
 
 class AccountForm(forms.Form):
     name = forms.CharField(max_length=120)
     institution = forms.CharField(max_length=120)
     account_type = forms.ChoiceField(choices=FinancialAccount.AccountType.choices)
-    currency = forms.CharField(max_length=3, initial="KRW")
-    is_active = forms.BooleanField(initial=True, required=False)
+    currency = forms.ChoiceField(choices=currency_choices(), initial="KRW")
+    identifier_last_four = forms.RegexField(
+        r"^[0-9]{4}$",
+        required=False,
+        label="Last four digits",
+        help_text="Optional. Helps tell apart accounts at the same bank.",
+    )
+    opening_balance = forms.DecimalField(
+        required=False,
+        max_digits=18,
+        help_text="What the account held, or what was owed on it, before your first recorded "
+        "transaction. Changing it later posts the difference.",
+        widget=forms.NumberInput(attrs={"step": "any"}),
+    )
+    is_active = forms.BooleanField(
+        initial=True,
+        required=False,
+        label="Active",
+        help_text="Untick to hide this account from new entries. Its history stays.",
+    )
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or {}
+        check_decimal_places(self, "opening_balance", data.get("currency"))
+        return data
 
 
 class CardForm(forms.Form):
@@ -69,11 +109,7 @@ class CategoryForm(forms.Form):
         if data.get("monthly_budget"):
             if data.get("category_type") != "expense":
                 raise ValidationError("Only expense categories can have a budget.")
-            amount = Money.from_decimal(
-                data["monthly_budget"], data.get("budget_currency") or "KRW"
-            )
-            if amount.decimal_amount != data["monthly_budget"]:
-                raise ValidationError("Check the decimal places for this currency.")
+            check_decimal_places(self, "monthly_budget", data.get("budget_currency") or "KRW")
         return data
 
     name = forms.CharField(max_length=120)
@@ -117,6 +153,45 @@ def rename_ledger_account(
         ledger_account.save()
 
 
+def check_account_change(account: FinancialAccount, data: dict[str, Any]) -> None:
+    """Refuse changes that would make the account's existing history wrong."""
+
+    errors = {}
+    if account.currency != data["currency"] and account.canonical_transactions.exists():
+        errors["currency"] = "This account has transactions in its current currency."
+    kinds = FINANCIAL_ACCOUNT_LEDGER_TYPES
+    if (
+        kinds[account.account_type] != kinds[data["account_type"]]
+        and LedgerAccount.objects.filter(financial_account=account).exists()
+    ):
+        errors["account_type"] = (
+            "Posted balances depend on whether this account holds money or owes it."
+        )
+    if errors:
+        raise ValidationError(errors)
+
+
+def save_opening_balance(
+    account: FinancialAccount, form: AccountForm, *, user: Any, data_key: bytes
+) -> None:
+    """Post the opening balance, or the difference when it was corrected."""
+
+    entered = form.cleaned_data["opening_balance"]
+    recorded = stored_opening_balance(account, data_key=data_key)
+    if entered is None and recorded is None:
+        return
+    correct_opening_balance(
+        account,
+        user=user,
+        corrected=Money.from_decimal(entered or 0, account.currency),
+        reason="account_settings",
+        occurred_at=timezone.localdate(account.created_at),
+        account_name=form.cleaned_data["name"],
+        data_key=data_key,
+        key_version=user.encryption_key_version,
+    )
+
+
 SETUP: dict[str, tuple[Any, Any, str]] = {
     "account": (FinancialAccount, AccountForm, "financial-account-list"),
     "card": (PaymentInstrument, CardForm, "instrument-list"),
@@ -140,8 +215,11 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
             initial.update(
                 monthly_budget=budget.decimal_amount, budget_currency=budget.resolved_currency.code
             )
+        if kind == "account":
+            opening = stored_opening_balance(instance, data_key=key)
+            initial["opening_balance"] = opening.decimal_amount if opening else None
         for field in form_type.base_fields:
-            if field in {"monthly_budget", "budget_currency"}:
+            if field in {"monthly_budget", "budget_currency", "opening_balance"}:
                 continue
             encrypted = f"{field}_encrypted"
             initial[field] = (
@@ -160,11 +238,12 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
     if kind == "category":
         form.fields["parent"].queryset = Category.objects.filter(user=user).exclude(pk=instance.pk)
     if form.is_valid():
+        before = copy(instance)
         search_key = request_search_key(request)
         secrets = {}
         for field, value in form.cleaned_data.items():
             encrypted = f"{field}_encrypted"
-            if field == "budget_currency":
+            if field in {"budget_currency", "opening_balance"}:
                 continue
             if field == "monthly_budget":
                 secrets[encrypted] = (
@@ -178,6 +257,14 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                 secrets[encrypted] = value
             else:
                 setattr(instance, field, value)
+        if kind == "account":
+            # Kept in step with the visible digits so a masked number on a
+            # screenshot can be matched without decrypting every account.
+            digits = form.cleaned_data["identifier_last_four"]
+            secrets["masked_identifier_encrypted"] = digits
+            instance.identifier_blind_index = identifier_index(
+                digits, user_id=user.pk, key=search_key
+            )
         instance.encrypt_fields(secrets, key=key, key_version=user.encryption_key_version)
         instance.name_blind_index = name_index(model, form.cleaned_data["name"], user, search_key)
         if kind == "account":
@@ -197,6 +284,7 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                     exclude=["opening_balance_encrypted"] if kind == "account" else []
                 )
                 if pk and kind == "account":
+                    check_account_change(before, form.cleaned_data)
                     for card in instance.payment_instruments.all():
                         card.financial_account = instance
                         card.clean()
@@ -208,6 +296,7 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                         data_key=key,
                         key_version=user.encryption_key_version,
                     )
+                    save_opening_balance(instance, form, user=user, data_key=key)
                 if kind == "card":
                     record_audit_event(
                         user=user,
