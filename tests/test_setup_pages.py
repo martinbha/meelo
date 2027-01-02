@@ -47,7 +47,7 @@ def account_data(name: str = "Everyday", **values: Any) -> dict[str, Any]:
 def add_account(client: Any, name: str = "Everyday", **values: Any) -> FinancialAccount:
     response = post(client, "financial-account-new", account_data(name, **values))
     assert response.status_code == 302, response.context["form"].errors
-    return FinancialAccount.objects.order_by("-created_at").first()
+    return FinancialAccount.objects.latest("created_at")
 
 
 def card_data(**values: Any) -> dict[str, Any]:
@@ -169,3 +169,48 @@ def test_an_opening_balance_must_fit_its_currency(owner: Any, client: Any) -> No
     response = post(client, "financial-account-new", account_data(opening_balance="10.5"))
     assert list(response.context["form"].errors) == ["opening_balance"]
     assert not FinancialAccount.objects.exists()
+
+
+def test_a_credit_card_can_create_its_liability_account(owner: Any, client: Any) -> None:
+    bank = add_account(client, "Bank")
+    response = post(
+        client,
+        "instrument-new",
+        card_data(new_liability_name="Card balance", settlement_account=bank.pk),
+    )
+
+    assert response.status_code == 302, response.context["form"].errors
+    card = PaymentInstrument.objects.get()
+    liability = card.financial_account
+    assert liability.account_type == "credit_card_liability"
+    assert liability.read_field("name_encrypted", key=data_key(owner)) == "Card balance"
+    assert liability.is_fully_encrypted
+
+
+@pytest.mark.parametrize(
+    ("values", "field"),
+    [
+        ({}, "financial_account"),
+        ({"new_liability_name": "Bank"}, "new_liability_name"),
+        ({"new_liability_name": "Card", "instrument_type": "debit_card"}, "new_liability_name"),
+    ],
+)
+def test_a_refused_card_leaves_no_liability_account(
+    owner: Any, client: Any, values: dict[str, Any], field: str
+) -> None:
+    add_account(client, "Bank")
+    response = post(client, "instrument-new", card_data(**values))
+
+    assert list(response.context["form"].errors) == [field]
+    assert FinancialAccount.objects.count() == 1
+
+
+def test_a_failed_card_rolls_back_its_new_account(owner: Any, client: Any) -> None:
+    loan = add_account(client, "Loan", account_type="loan")
+    response = post(
+        client,
+        "instrument-new",
+        card_data(new_liability_name="Card balance", settlement_account=loan.pk),
+    )
+    assert list(response.context["form"].errors) == ["settlement_account"]
+    assert FinancialAccount.objects.count() == 1
