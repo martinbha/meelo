@@ -81,6 +81,7 @@ from apps.users.views import (
     RecoveryCodeRegenerateView,
     SessionRevokeView,
     TOTPDisableView,
+    AuditVerifyView,
     TOTPEnrollView,
     TwoFactorVerifyView,
     UserLoginView,
@@ -304,6 +305,7 @@ urlpatterns = [
         RedirectView.as_view(pattern_name="document-image", permanent=True),
     ),
     path(
+    path("account/security/audit/verify/", AuditVerifyView.as_view(), name="audit-verify"),
         "review/<uuid:pk>/reprocess/",
         RedirectView.as_view(pattern_name="document-reprocess", permanent=True),
     ),

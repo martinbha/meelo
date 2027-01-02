@@ -30,6 +30,7 @@ PAGES = sorted(
     and any(not parameters for _, parameters in [entry[0][0] for entry in entries])
     and name
     not in {
+        "audit-verify",
         "drafts-confirm",
         "health-check",
         "logout",

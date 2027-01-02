@@ -16,6 +16,7 @@
 # This command is supplied by the batch reconciliation task. Install this
 # schedule after that command is deployed.
 0 3 * * * /opt/finance-ocr/deploy/maintenance/run_command.sh generate_reconciliation_candidates >>/var/log/finance-ocr/maintenance.log 2>&1
+30 3 * * 0 /opt/finance-ocr/deploy/maintenance/run_command.sh verify_audit_log >>/var/log/finance-ocr/maintenance.log 2>&1
 0 4 * * 0 /opt/finance-ocr/deploy/maintenance/run_command.sh prune_audit_events >>/var/log/finance-ocr/maintenance.log 2>&1
 
 # Verify keys on a schedule. Actual rotation remains a deliberate maintenance

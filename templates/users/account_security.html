@@ -109,6 +109,10 @@
     {% else %}
       <p>Nothing recorded yet.</p>
     {% endif %}
+    <form method="post" action="{% url 'audit-verify' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-outline-secondary">Check the audit log for tampering</button>
+    </form>
   </section>
 </section>
 {% endblock %}

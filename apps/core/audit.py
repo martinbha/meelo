@@ -53,15 +53,13 @@ def record_audit_event(
 def verify_audit_chain(user: Any) -> bool:
     """Verify every event digest and link for one user's audit stream."""
 
-    events = AuditEvent.objects.filter(user=user).order_by("created_at", "id")
-    first = events.first()
-    if first is None:
-        return True
     # A retained stream may begin after an authorized, expired prefix. Its first
     # previous digest remains authenticated as part of the first retained event.
-    previous_digest = first.previous_digest
-    for event in events:
-        if event.previous_digest != previous_digest or not event.verify_digest():
+    previous_digest: str | None = None
+    for event in AuditEvent.objects.filter(user=user).order_by("created_at", "id").iterator():
+        if previous_digest is not None and event.previous_digest != previous_digest:
+            return False
+        if not event.verify_digest():
             return False
         previous_digest = event.digest
     return True

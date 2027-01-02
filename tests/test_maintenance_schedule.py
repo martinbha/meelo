@@ -42,6 +42,7 @@ def test_cron_schedule_covers_worker_recovery_cleanup_retention_and_reconciliati
         "expire_document_retention",
         "generate_reconciliation_candidates",
         "rotate_encryption_keys --verify-only",
+        "verify_audit_log",
     ):
         assert command in schedule
 
@@ -67,6 +68,7 @@ def test_systemd_timers_are_persistent_and_cover_the_scheduled_commands() -> Non
         "finance-ocr-reconciliation.timer": "generate_reconciliation_candidates",
         "finance-ocr-exports.timer": "purge_expired_exports",
         "finance-ocr-audit.timer": "prune_audit_events",
+        "finance-ocr-audit-verification.timer": "verify_audit_log",
     }
 
     for filename, command in timers.items():
