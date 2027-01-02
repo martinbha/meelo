@@ -19,7 +19,12 @@ from django.test import Client
 from django.urls import reverse
 
 from apps.core.errors import ForbiddenError
-from apps.core.key_management import provision_user_data_key
+from apps.core.key_management import (
+    get_user_data_key,
+    load_master_key,
+    provision_user_data_key,
+)
+from apps.observations.services import import_parser_selection
 from apps.ocr.pipeline import parse_ocr_runs
 from apps.parsing.contracts import DocumentMetadata
 from apps.parsing.registry import ParserSelectionError
@@ -75,8 +80,10 @@ def toss_document(user: Any, **overrides: Any) -> SourceDocument:
     return make_document(user, **values)
 
 
-def persisted_run(user: Any, document: SourceDocument, data_key: bytes) -> Any:
-    """One OCR run holding the Toss tokens, written the way the pipeline writes."""
+def persisted_run(
+    user: Any, document: SourceDocument, data_key: bytes, *, tokens: Any = TOSS_TOKENS
+) -> Any:
+    """One OCR run, holding the Toss tokens by default, as the pipeline writes it."""
 
     from apps.ocr.contracts import BoundingBox
     from apps.ocr.contracts import OcrToken as EngineToken
@@ -87,7 +94,7 @@ def persisted_run(user: Any, document: SourceDocument, data_key: bytes) -> Any:
         run=run,
         tokens=tuple(
             EngineToken(text, 0.95, BoundingBox(left, top, right, bottom))
-            for text, left, top, right, bottom in TOSS_TOKENS
+            for text, left, top, right, bottom in tokens
         ),
         data_key=data_key,
         key_version=1,
@@ -295,3 +302,51 @@ def test_an_unknown_institution_posted_directly_is_rejected(owner: Any) -> None:
     document.refresh_from_db()
     assert document.institution_override == ""
     assert "banco_imaginario" not in institution_names()
+
+
+#: A Hyundai Card screen whose title says "list".
+HYUNDAI_TOKENS = (
+    ("현대카드", 0, 10, 60, 24),
+    ("이용내역", 70, 10, 130, 24),
+    ("2026.08.15", 0, 50, 60, 64),
+    ("스타벅스", 70, 50, 140, 64),
+    ("승인", 150, 50, 190, 64),
+    ("4,200원", 200, 50, 280, 64),
+)
+
+
+def test_a_stated_source_type_wins_over_what_the_screen_says(owner: Any) -> None:
+    """Upload, override, re-read, import: each pass uses the type then in force."""
+
+    key = get_user_data_key(user=owner, actor=owner, master_key=load_master_key())
+    document = toss_document(owner, source_type="unknown")
+
+    def read() -> str:
+        document.refresh_from_db()
+        run = persisted_run(owner, document, key, tokens=HYUNDAI_TOKENS)
+        selection = parse_ocr_runs(document, [run], data_key=key)
+        import_parser_selection(
+            document=document, ocr_run=run, selection=selection, data_key=key, key_version=1
+        )
+        document.refresh_from_db()
+        return str(selection.support.detected_source_type)
+
+    assert read() == "card_transaction_list"
+    assert document.source_type == "card_transaction_list"
+
+    set_document_overrides(document.pk, user=owner, source_type="card_transaction_detail")
+    assert read() == "card_transaction_detail"
+    # What detection said is kept beside the answer that replaced it.
+    assert document.source_type == "card_transaction_list"
+
+    set_document_overrides(document.pk, user=owner)
+    assert read() == "card_transaction_list"
+
+
+def test_the_review_page_says_where_the_source_type_came_from(owner: Any) -> None:
+    client = Client()
+    client.force_login(owner)
+    document = toss_document(owner, source_type_override="credit_card_statement")
+    page = client.get(reverse("observation-review", args=[document.pk])).content.decode()
+    assert "Detected as Bank transaction list." in page
+    assert "You set it to Credit-card statement" in page
