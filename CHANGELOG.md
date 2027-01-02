@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- Read full-size phone screenshots without exhausting the worker, which now needs 3 GB of memory ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Highlight the right rows on a reviewed screenshot, including under the production content security policy ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Read a screenshot as the type its reviewer chose, even when its markings say otherwise ([#424](https://github.com/martinbha/meelo/pull/424)).
 - Create the first master key on a fresh installation with `docker compose run --rm init-key` ([#424](https://github.com/martinbha/meelo/pull/424)).
