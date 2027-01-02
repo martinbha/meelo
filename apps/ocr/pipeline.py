@@ -102,9 +102,20 @@ def _run_candidates(run: OcrRun, data_key: bytes) -> tuple[TokenCandidate, ...]:
 
 
 def tokens_for_parsing(runs: Sequence[OcrRun], *, data_key: bytes) -> tuple[NormalizedToken, ...]:
-    if not runs:
+    return merge_engine_tokens([_run_candidates(run, data_key) for run in runs])
+
+
+def merge_engine_tokens(
+    candidates: Sequence[tuple[TokenCandidate, ...]],
+) -> tuple[NormalizedToken, ...]:
+    """Combine what each engine read into one list, in reading order.
+
+    Separate from the stored runs so the image-backed release gate checks this
+    code and not a copy of it.
+    """
+
+    if not candidates:
         return ()
-    candidates = [_run_candidates(run, data_key) for run in runs]
     grouped: list[tuple[str, float, BoundingBox, tuple[str, ...]]] = []
     if len(candidates) == 1:
         grouped.extend(
