@@ -19,13 +19,12 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
-from django.utils import timezone
 
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError
-from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
+from apps.ledger.rules import PostingRuleAccounts, confirm_and_post
 from apps.observations.models import ImportedObservation
-from apps.observations.review import decrypt_observation
+from apps.observations.review import decrypt_observation, link_accepted, lock_observation
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import TRANSFER_SOURCE, save_once, source_key_for_revision
 from apps.transactions.invariants import validate_transaction_invariants
@@ -34,38 +33,14 @@ from apps.transactions.money import store_money
 
 from .matching import MatchProposal, TransferTolerance, match_internal_transfer
 from .models import ReconciliationMatch
-from .services import ReconciliationError, facts_from, lock_match, record_proposals
-
-
-def _lock_observation(observation_id: Any, user: Any) -> ImportedObservation:
-    locked = (
-        ImportedObservation.objects.select_for_update()
-        .filter(pk=observation_id, user_id=user.pk)
-        .first()
-    )
-    if locked is None:
-        raise ForbiddenError("This observation belongs to another user.")
-    return locked
-
-
-def _split_sides(
-    first: ImportedObservation, second: ImportedObservation
-) -> tuple[ImportedObservation, ImportedObservation]:
-    """Order the pair as (money out, money in).
-
-    A match stores its two rows in a fixed order that has nothing to do with
-    direction, so which side is which is read from the rows themselves.
-    """
-
-    debit = ImportedObservation.Direction.DEBIT
-    credit = ImportedObservation.Direction.CREDIT
-    if first.direction == debit and second.direction == credit:
-        return first, second
-    if second.direction == debit and first.direction == credit:
-        return second, first
-    raise ReconciliationError(
-        "An internal transfer needs one row leaving an account and one arriving."
-    )
+from .services import (
+    ReconciliationError,
+    facts_from,
+    lock_match,
+    record_proposals,
+    resolve_match,
+    split_sides,
+)
 
 
 def propose_internal_transfers(
@@ -143,8 +118,8 @@ def confirm_internal_transfer(
     if match.status == ReconciliationMatch.Status.REJECTED:
         raise ConflictError("This candidate was already rejected.")
 
-    left = _lock_observation(match.left_observation_id, user)
-    right = _lock_observation(match.right_observation_id, user)
+    left = lock_observation(match.left_observation_id, user)
+    right = lock_observation(match.right_observation_id, user)
 
     if match.status == ReconciliationMatch.Status.CONFIRMED:
         # Idempotent: both sides already point at the transfer they created.
@@ -153,7 +128,11 @@ def confirm_internal_transfer(
             raise ConflictError("This candidate was confirmed without a transfer event.")
         return existing
 
-    outgoing, incoming = _split_sides(left, right)
+    outgoing, incoming = split_sides(
+        left,
+        right,
+        error="An internal transfer needs one row leaving an account and one arriving.",
+    )
 
     for side in (outgoing, incoming):
         if side.review_status in ImportedObservation.RESOLVED_STATUSES:
@@ -226,42 +205,18 @@ def confirm_internal_transfer(
     if ledger_accounts is not None:
         # Confirm before posting: the ledger only accepts confirmed rows, and a
         # failure here rolls the whole confirmation back with it.
-        canonical.status = CanonicalTransaction.Status.CONFIRMED
-        canonical.save(update_fields=["status", "updated_at"])
-        post_transaction_by_type(
-            canonical, ledger_accounts, data_key=data_key, key_version=key_version
-        )
+        confirm_and_post(canonical, ledger_accounts, data_key=data_key, key_version=key_version)
 
-    reviewed_at = timezone.now()
     for side in (outgoing, incoming):
         # ``transaction_type_guess`` stays as the parser left it. It is
         # provenance, and overwriting it with the confirmed answer would erase
         # the record of what the parser got wrong.
-        side.canonical_transaction = canonical
-        side.review_status = (
-            ImportedObservation.ReviewStatus.CORRECTED
-            if side.corrected_fields
-            else ImportedObservation.ReviewStatus.ACCEPTED
-        )
-        side.reviewed_by = user
-        side.reviewed_at = reviewed_at
-        side.save(
-            update_fields=[
-                "canonical_transaction",
-                "review_status",
-                "reviewed_by",
-                "reviewed_at",
-                "updated_at",
-            ]
-        )
+        link_accepted(side, canonical, user=user)
 
     for document_id in {outgoing.source_document_id, incoming.source_document_id}:
         complete_review(document_id, user=user)
 
-    match.status = ReconciliationMatch.Status.CONFIRMED
-    match.reviewed_by = user
-    match.reviewed_at = reviewed_at
-    match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    resolve_match(match, ReconciliationMatch.Status.CONFIRMED, user=user)
 
     record_audit_event(
         user=user,

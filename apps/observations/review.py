@@ -35,7 +35,7 @@ from apps.core.searchable import counterparty_index
 from apps.core.value_objects import Currency, InvalidCurrencyError, Money
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
-from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
+from apps.ledger.rules import PostingRuleAccounts, confirm_and_post
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import (
     OBSERVATION_SOURCE,
@@ -172,7 +172,7 @@ def assert_reviewable(observation: ImportedObservation, user: Any) -> ImportedOb
     return observation
 
 
-def _lock(observation_id: Any, user: Any) -> ImportedObservation:
+def lock_observation(observation_id: Any, user: Any) -> ImportedObservation:
     locked = (
         ImportedObservation.objects.select_for_update()
         .filter(pk=observation_id, user_id=user.pk)
@@ -217,7 +217,7 @@ def correct_observation(
     than partially applied.
     """
 
-    observation = _lock(observation_id, user)
+    observation = lock_observation(observation_id, user)
     if observation.review_status in ImportedObservation.RESOLVED_STATUSES:
         raise ConflictError("Rejected or merged observations cannot be corrected.")
     if observation.canonical_transaction_id is not None:
@@ -404,27 +404,29 @@ def _apply_correction(
     return True
 
 
-def _link_accepted(
+def _mark_reviewed(
+    observation: ImportedObservation, status: str, *also_changed: str, user: Any
+) -> None:
+    observation.review_status = status
+    observation.reviewed_by = user
+    observation.reviewed_at = timezone.now()
+    observation.save(
+        update_fields=["review_status", "reviewed_by", "reviewed_at", "updated_at", *also_changed]
+    )
+
+
+def link_accepted(
     observation: ImportedObservation, canonical: CanonicalTransaction, *, user: Any
 ) -> None:
     """Point a reviewed row at the transaction it produced."""
 
     observation.canonical_transaction = canonical
-    observation.review_status = (
-        ImportedObservation.ReviewStatus.CORRECTED
-        if observation.corrected_fields
-        else ImportedObservation.ReviewStatus.ACCEPTED
-    )
-    observation.reviewed_by = user
-    observation.reviewed_at = timezone.now()
-    observation.save(
-        update_fields=[
-            "canonical_transaction",
-            "review_status",
-            "reviewed_by",
-            "reviewed_at",
-            "updated_at",
-        ]
+    status = ImportedObservation.ReviewStatus
+    _mark_reviewed(
+        observation,
+        status.CORRECTED if observation.corrected_fields else status.ACCEPTED,
+        "canonical_transaction",
+        user=user,
     )
 
 
@@ -487,7 +489,7 @@ def accept_observation(
     transaction as the status change.
     """
 
-    observation = _lock(observation_id, user)
+    observation = lock_observation(observation_id, user)
     existing = observation.canonical_transaction
     if existing is not None:
         # Idempotent: a retried click must not create a second transaction.
@@ -603,16 +605,12 @@ def accept_observation(
         # failure here rolls back the acceptance with it. Skipped when another
         # attempt won the race — its transaction is the one that counts, and
         # posting against it again would double the entries.
-        canonical.status = CanonicalTransaction.Status.CONFIRMED
-        canonical.save(update_fields=["status", "updated_at"])
-        post_transaction_by_type(
-            canonical, ledger_accounts, data_key=data_key, key_version=key_version
-        )
+        confirm_and_post(canonical, ledger_accounts, data_key=data_key, key_version=key_version)
 
     if created:
         _start_installment_plan(observation, canonical, user=user)
 
-    _link_accepted(observation, canonical, user=user)
+    link_accepted(observation, canonical, user=user)
     complete_review(observation.source_document_id, user=user)
 
     record_audit_event(
@@ -636,16 +634,13 @@ def accept_observation(
 def reject_observation(observation_id: Any, *, user: Any, reason: str = "") -> ImportedObservation:
     """Discard a candidate. It stays stored, but never reaches reporting."""
 
-    observation = _lock(observation_id, user)
+    observation = lock_observation(observation_id, user)
     if observation.canonical_transaction_id is not None:
         raise ConflictError("An accepted observation cannot be rejected; void the transaction.")
     if observation.review_status == ImportedObservation.ReviewStatus.REJECTED:
         return observation
 
-    observation.review_status = ImportedObservation.ReviewStatus.REJECTED
-    observation.reviewed_by = user
-    observation.reviewed_at = timezone.now()
-    observation.save(update_fields=["review_status", "reviewed_by", "reviewed_at", "updated_at"])
+    _mark_reviewed(observation, ImportedObservation.ReviewStatus.REJECTED, user=user)
     record_audit_event(
         user=user,
         event_type="observation_rejected",
@@ -668,7 +663,7 @@ def merge_observations(
     points at the row that won, so the evidence for the merge survives.
     """
 
-    winner = _lock(winner_id, user)
+    winner = lock_observation(winner_id, user)
     if winner.merged_into_id is not None:
         # Merging into an already-merged row would build a chain nobody can
         # follow back to the surviving transaction.
@@ -681,7 +676,7 @@ def merge_observations(
         # By text: one side usually arrives from a form as a string.
         if str(duplicate_id) == str(winner.pk):
             raise ObservationActionError("An observation cannot be merged into itself.")
-        duplicate = _lock(duplicate_id, user)
+        duplicate = lock_observation(duplicate_id, user)
         if duplicate.canonical_transaction_id is not None:
             raise ConflictError(
                 "An observation with a confirmed transaction cannot be merged away."
@@ -691,18 +686,7 @@ def merge_observations(
                 continue  # Idempotent: already merged into this winner.
             raise ConflictError("This observation was already merged into another row.")
         duplicate.merged_into = winner
-        duplicate.review_status = ImportedObservation.ReviewStatus.MERGED
-        duplicate.reviewed_by = user
-        duplicate.reviewed_at = timezone.now()
-        duplicate.save(
-            update_fields=[
-                "merged_into",
-                "review_status",
-                "reviewed_by",
-                "reviewed_at",
-                "updated_at",
-            ]
-        )
+        _mark_reviewed(duplicate, ImportedObservation.ReviewStatus.MERGED, "merged_into", user=user)
         merged.append(duplicate)
 
     if merged:

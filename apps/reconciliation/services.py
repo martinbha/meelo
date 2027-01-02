@@ -102,11 +102,7 @@ def record_match(
         if existing.status != ReconciliationMatch.Status.PROPOSED:
             # A decision already made is not revisited by a later detection run.
             return existing
-        existing.match_score = min(100, int(score))
-        existing.match_features_json_encrypted = _encrypted_features(
-            existing, features, data_key=data_key, key_version=key_version
-        )
-        existing.save(update_fields=["match_score", "match_features_json_encrypted", "updated_at"])
+        _rescore(existing, score, features, data_key=data_key, key_version=key_version)
         return existing
 
     match = ReconciliationMatch(
@@ -141,11 +137,7 @@ def record_match(
             raise
         if existing.status != ReconciliationMatch.Status.PROPOSED:
             return existing
-        existing.match_score = min(100, int(score))
-        existing.match_features_json_encrypted = _encrypted_features(
-            existing, features, data_key=data_key, key_version=key_version
-        )
-        existing.save(update_fields=["match_score", "match_features_json_encrypted", "updated_at"])
+        _rescore(existing, score, features, data_key=data_key, key_version=key_version)
         return existing
     record_audit_event(
         user=user,
@@ -178,6 +170,47 @@ def _encrypted_features(
         key_version=key_version,
     )
     return match.match_features_json_encrypted
+
+
+def _rescore(
+    match: ReconciliationMatch,
+    score: int,
+    features: Sequence[str],
+    *,
+    data_key: bytes | None,
+    key_version: int,
+) -> None:
+    match.match_score = min(100, int(score))
+    match.match_features_json_encrypted = _encrypted_features(
+        match, features, data_key=data_key, key_version=key_version
+    )
+    match.save(update_fields=["match_score", "match_features_json_encrypted", "updated_at"])
+
+
+def resolve_match(match: ReconciliationMatch, status: str, *, user: Any) -> None:
+    """Record a decision on a candidate. No user means the merge policy made it."""
+
+    match.status = status
+    match.reviewed_by = user
+    match.reviewed_at = timezone.now()
+    match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+
+
+def split_sides(
+    first: ImportedObservation, second: ImportedObservation, *, error: str
+) -> tuple[ImportedObservation, ImportedObservation]:
+    """Order a pair as (money out, money in).
+
+    A match stores its two rows in a fixed order that has nothing to do with
+    direction, so which side is which is read from the rows themselves.
+    """
+
+    sides = {first.direction: first, second.direction: second}
+    debit = sides.get(ImportedObservation.Direction.DEBIT)
+    credit = sides.get(ImportedObservation.Direction.CREDIT)
+    if debit is None or credit is None:
+        raise ReconciliationError(error)
+    return debit, credit
 
 
 def decrypt_match_features(match: ReconciliationMatch, *, data_key: bytes) -> tuple[str, ...]:
@@ -390,38 +423,29 @@ def _automatically_merge_duplicate(
         # Keep the candidate reviewable, but do not leave a stale high score on
         # a pair whose facts changed after candidate generation.
         if locked_match.match_score != current_score.score:
-            locked_match.match_score = current_score.score
-            locked_match.match_features_json_encrypted = _encrypted_features(
+            _rescore(
                 locked_match,
+                current_score.score,
                 features,
                 data_key=data_key,
                 key_version=key_version,
-            )
-            locked_match.save(
-                update_fields=["match_score", "match_features_json_encrypted", "updated_at"]
             )
         return
 
     if locked_match.match_score != current_score.score or decrypt_match_features(
         locked_match, data_key=data_key
     ) != tuple(sorted(features)):
-        locked_match.match_score = current_score.score
-        locked_match.match_features_json_encrypted = _encrypted_features(
+        _rescore(
             locked_match,
+            current_score.score,
             features,
             data_key=data_key,
             key_version=key_version,
         )
-        locked_match.save(
-            update_fields=["match_score", "match_features_json_encrypted", "updated_at"]
-        )
 
     winner, loser = observations
     merge_observations(user=user, winner_id=winner.pk, duplicate_ids=[loser.pk])
-    locked_match.status = ReconciliationMatch.Status.CONFIRMED
-    locked_match.reviewed_by = None
-    locked_match.reviewed_at = timezone.now()
-    locked_match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    resolve_match(locked_match, ReconciliationMatch.Status.CONFIRMED, user=None)
     record_audit_event(
         user=user,
         event_type="duplicate_merged",
@@ -612,10 +636,7 @@ def confirm_duplicate_match(match_id: Any, *, user: Any, winner_id: Any) -> Reco
 
     merge_observations(user=user, winner_id=resolved_winner, duplicate_ids=[loser_id])
 
-    match.status = ReconciliationMatch.Status.CONFIRMED
-    match.reviewed_by = user
-    match.reviewed_at = timezone.now()
-    match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    resolve_match(match, ReconciliationMatch.Status.CONFIRMED, user=user)
     record_audit_event(
         user=user,
         event_type="duplicate_merged",
@@ -651,10 +672,7 @@ def confirm_match(match_id: Any, *, user: Any) -> ReconciliationMatch:
     if match.status == ReconciliationMatch.Status.REJECTED:
         raise ConflictError("This candidate was already rejected.")
 
-    match.status = ReconciliationMatch.Status.CONFIRMED
-    match.reviewed_by = user
-    match.reviewed_at = timezone.now()
-    match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    resolve_match(match, ReconciliationMatch.Status.CONFIRMED, user=user)
     record_audit_event(
         user=user,
         event_type="reconciliation_match_confirmed",
@@ -675,10 +693,7 @@ def reject_match(match_id: Any, *, user: Any) -> ReconciliationMatch:
     if match.status == ReconciliationMatch.Status.CONFIRMED:
         raise ConflictError("A confirmed match cannot be rejected.")
 
-    match.status = ReconciliationMatch.Status.REJECTED
-    match.reviewed_by = user
-    match.reviewed_at = timezone.now()
-    match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    resolve_match(match, ReconciliationMatch.Status.REJECTED, user=user)
     record_audit_event(
         user=user,
         event_type="reconciliation_match_rejected",
@@ -815,10 +830,7 @@ def unlink_match(
                 ]
             )
 
-    match.status = ReconciliationMatch.Status.REJECTED
-    match.reviewed_by = user
-    match.reviewed_at = timezone.now()
-    match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    resolve_match(match, ReconciliationMatch.Status.REJECTED, user=user)
     record_audit_event(
         user=user,
         event_type="reconciliation_match_unlinked",

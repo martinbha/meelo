@@ -22,14 +22,13 @@ from typing import Any
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
 from django.db.models import Q, QuerySet
-from django.utils import timezone
 
 from apps.categorization.engine import CategorySource
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError
-from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
+from apps.ledger.rules import PostingRuleAccounts, confirm_and_post
 from apps.observations.models import ImportedObservation
-from apps.observations.review import decrypt_observation
+from apps.observations.review import decrypt_observation, link_accepted, lock_observation
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import REFUND_SOURCE, save_once, source_key_for_revision
 from apps.transactions.invariants import validate_transaction_invariants
@@ -38,35 +37,17 @@ from apps.transactions.money import store_money
 
 from .matching import MatchProposal, match_refund_to_purchase
 from .models import ReconciliationMatch
-from .services import ReconciliationError, facts_from, lock_match, record_proposals
+from .services import (
+    ReconciliationError,
+    facts_from,
+    lock_match,
+    record_proposals,
+    resolve_match,
+    split_sides,
+)
 
 #: Statuses a match holds while it still speaks for its two rows.
 _LIVE_STATUSES = (ReconciliationMatch.Status.PROPOSED, ReconciliationMatch.Status.CONFIRMED)
-
-
-def _lock_observation(observation_id: Any, user: Any) -> ImportedObservation:
-    locked = (
-        ImportedObservation.objects.select_for_update()
-        .filter(pk=observation_id, user_id=user.pk)
-        .first()
-    )
-    if locked is None:
-        raise ForbiddenError("This observation belongs to another user.")
-    return locked
-
-
-def _split_sides(
-    first: ImportedObservation, second: ImportedObservation
-) -> tuple[ImportedObservation, ImportedObservation]:
-    """Order the pair as (money back, money originally spent)."""
-
-    debit = ImportedObservation.Direction.DEBIT
-    credit = ImportedObservation.Direction.CREDIT
-    if first.direction == credit and second.direction == debit:
-        return first, second
-    if second.direction == credit and first.direction == debit:
-        return second, first
-    raise ReconciliationError("A refund match needs one credit row and one debit row.")
 
 
 def propose_refund_matches(
@@ -168,10 +149,7 @@ def _dismiss_competing_candidates(
         .exclude(pk=confirmed.pk)
     )
     for candidate in competing:
-        candidate.status = ReconciliationMatch.Status.REJECTED
-        candidate.reviewed_by = user
-        candidate.reviewed_at = confirmed.reviewed_at
-        candidate.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+        resolve_match(candidate, ReconciliationMatch.Status.REJECTED, user=user)
         record_audit_event(
             user=user,
             event_type="reconciliation_match_rejected",
@@ -214,9 +192,11 @@ def confirm_refund_match(
     if match.status == ReconciliationMatch.Status.REJECTED:
         raise ConflictError("This candidate was already rejected.")
 
-    left = _lock_observation(match.left_observation_id, user)
-    right = _lock_observation(match.right_observation_id, user)
-    refund, purchase = _split_sides(left, right)
+    left = lock_observation(match.left_observation_id, user)
+    right = lock_observation(match.right_observation_id, user)
+    purchase, refund = split_sides(
+        left, right, error="A refund match needs one credit row and one debit row."
+    )
 
     if match.status == ReconciliationMatch.Status.CONFIRMED:
         existing = refund.canonical_transaction
@@ -299,36 +279,13 @@ def confirm_refund_match(
         ledger_accounts = None
 
     if ledger_accounts is not None:
-        canonical.status = CanonicalTransaction.Status.CONFIRMED
-        canonical.save(update_fields=["status", "updated_at"])
-        post_transaction_by_type(
-            canonical, ledger_accounts, data_key=data_key, key_version=key_version
-        )
+        confirm_and_post(canonical, ledger_accounts, data_key=data_key, key_version=key_version)
 
-    refund.canonical_transaction = canonical
-    refund.review_status = (
-        ImportedObservation.ReviewStatus.CORRECTED
-        if refund.corrected_fields
-        else ImportedObservation.ReviewStatus.ACCEPTED
-    )
-    refund.reviewed_by = user
-    refund.reviewed_at = timezone.now()
-    refund.save(
-        update_fields=[
-            "canonical_transaction",
-            "review_status",
-            "reviewed_by",
-            "reviewed_at",
-            "updated_at",
-        ]
-    )
+    link_accepted(refund, canonical, user=user)
 
     complete_review(refund.source_document_id, user=user)
 
-    match.status = ReconciliationMatch.Status.CONFIRMED
-    match.reviewed_by = user
-    match.reviewed_at = refund.reviewed_at
-    match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+    resolve_match(match, ReconciliationMatch.Status.CONFIRMED, user=user)
     superseded = _dismiss_competing_candidates(match, refund=refund, user=user)
 
     record_audit_event(
