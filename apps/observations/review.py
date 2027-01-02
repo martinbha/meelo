@@ -291,7 +291,7 @@ def correct_observation(
         },
     )
     metrics.record(metrics.OBSERVATION_CORRECTED, status="corrected")
-    if "amount" in changed:
+    if "amount_minor" in changed:
         metrics.record(metrics.OBSERVATION_DISAGREEMENT, status="corrected")
     return observation
 

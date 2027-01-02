@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from apps.core import metrics
 from apps.core.crypto import decrypt_model_field
 from apps.core.errors import ConflictError, ForbiddenError
 from apps.core.models import AuditEvent
@@ -129,6 +130,25 @@ def test_corrections_record_which_fields_changed(owner: Any) -> None:
 
     # The amount was already 4200, so only the merchant counts as corrected.
     assert corrected.corrected_fields == ["merchant"]
+
+
+@pytest.mark.parametrize(
+    ("correction", "expected"),
+    [
+        ({"amount_minor": 5300}, [metrics.OBSERVATION_CORRECTED, metrics.OBSERVATION_DISAGREEMENT]),
+        ({"merchant": "이디야커피"}, [metrics.OBSERVATION_CORRECTED]),
+    ],
+)
+def test_only_an_amount_correction_counts_as_a_disagreement(
+    owner: Any, monkeypatch: Any, correction: dict[str, Any], expected: list[str]
+) -> None:
+    row = seed(owner, parsed())[0]
+    recorded: list[str] = []
+    monkeypatch.setattr(metrics, "record", lambda name, **_: recorded.append(name))
+
+    correct_observation(row.pk, user=owner, data_key=KEY, key_version=1, corrections=correction)
+
+    assert recorded == expected
 
 
 @pytest.mark.parametrize(
