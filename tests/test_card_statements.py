@@ -209,7 +209,8 @@ def test_the_page_compares_purchases_and_payments(
     before = summarize_statement(statement, data_key=key_of(owner))
     assert before.purchases == Money(48_000, "KRW")
     assert before.gap == Money(576_800, "KRW")
-    assert not before.is_paid
+    assert before.payment_state == "Not paid yet"
+    assert before.outstanding == Money(624_800, "KRW")
 
     bank = card.settlement_account
     assert bank is not None
@@ -228,4 +229,4 @@ def test_the_page_compares_purchases_and_payments(
 
     body = client.get(reverse("statement-list")).content.decode()
     assert "₩624,800" in body
-    assert "Matching payment recorded" in body
+    assert after.payment_state in body

@@ -16,15 +16,16 @@
           <dt>Statement total</dt><dd>{{ row.summary.total.format }}</dd>
           {% if row.summary.purchases %}
             <dt>Purchases recorded</dt><dd>{{ row.summary.purchases.format }} ({{ row.summary.purchase_count }})</dd>
+            {% if row.summary.charges.amount_minor %}<dt>Fees and interest</dt><dd>{{ row.summary.charges.format }}</dd>{% endif %}
+            {% if row.summary.refunded.amount_minor %}<dt>Refunds in the period</dt><dd>{{ row.summary.refunded.format }}</dd>{% endif %}
             <dt>Not accounted for</dt><dd>{{ row.summary.gap.format }}</dd>
           {% endif %}
           <dt>Payment</dt>
           <dd>
-            <span class="status-badge {% if row.summary.is_paid %}status-confirmed{% else %}status-pending{% endif %}">
-              {% if row.summary.is_paid %}Matching payment recorded{% else %}No payment for this exact amount{% endif %}
-            </span>
+            <span class="status-badge {% if row.summary.coverage.is_settled %}status-confirmed{% else %}status-pending{% endif %}">{{ row.summary.payment_state }}</span>
+            {% if row.summary.outstanding.amount_minor %} {{ row.summary.outstanding.format }} left{% endif %}
             {% for payment in row.summary.payments %}
-              <br><a href="{% url 'transaction-detail' payment.transaction.pk %}">{{ payment.transaction.occurred_at }} · {{ payment.amount.format }}</a>{% if not payment.is_exact %} · different amount{% endif %}
+              <br><a href="{% url 'transaction-detail' payment.transaction.pk %}">{{ payment.transaction.occurred_at }} · {{ payment.amount.format }}</a>{% if not payment.is_exact %} · part of the total{% endif %}
             {% endfor %}
           </dd>
         </dl>
