@@ -33,7 +33,6 @@ from apps.ledger.posting import (
     reverse_transaction_postings,
     transaction_net_minor,
 )
-from apps.ledger.rules import PostingRuleAccounts
 from apps.observations.models import ImportedObservation
 from apps.observations.review import accept_observation
 from apps.observations.services import import_parser_selection
@@ -399,10 +398,7 @@ def test_deleting_a_transfer_through_the_browser_releases_and_relinks_its_source
         match.pk,
         user=owner,
         data_key=data_key,
-        ledger_accounts=PostingRuleAccounts(
-            account=source_ledger,
-            transfer_account=destination_ledger,
-        ),
+        post=True,
     )
     assert LedgerEntry.objects.filter(transaction=transfer).count() == 2
 
@@ -467,7 +463,7 @@ def test_deleting_a_transfer_through_the_browser_releases_and_relinks_its_source
     replacement = CanonicalTransaction.objects.get(pk=outgoing.canonical_transaction_id)
     assert match.status == ReconciliationMatch.Status.CONFIRMED
     assert replacement.pk != transfer.pk
-    assert replacement.status == CanonicalTransaction.Status.DRAFT
+    assert replacement.status == CanonicalTransaction.Status.CONFIRMED
     assert replacement.source_idempotency_key != transfer.source_idempotency_key
     assert incoming.canonical_transaction_id == replacement.pk
 
@@ -539,18 +535,11 @@ def test_concurrent_delete_and_unlink_reverse_a_transfer_once_on_postgres(
         features=("exact_amount", "same_date"),
         data_key=data_key,
     )
-    source_ledger = make_ledger_accounts(owner, source_account, prefix="race-delete-src").account
-    destination_ledger = make_ledger_accounts(
-        owner, destination_account, prefix="race-delete-dst"
-    ).account
     transaction = confirm_internal_transfer(
         match.pk,
         user=owner,
         data_key=data_key,
-        ledger_accounts=PostingRuleAccounts(
-            account=source_ledger,
-            transfer_account=destination_ledger,
-        ),
+        post=True,
     )
     barrier = threading.Barrier(2)
 

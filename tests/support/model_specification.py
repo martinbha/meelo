@@ -374,6 +374,8 @@ CORE_MODELS: tuple[ModelSpecification, ...] = (
             "overwrite a correction a person made (specification 18).",
             "source_idempotency_key": "Deterministic key of whatever produced this row, so a "
             "retried worker converges on one transaction instead of two.",
+            "transfer_account_id": "The user's other account in a transfer, withdrawal or card "
+            "payment, which the ledger needs to post both sides (specification 7.3).",
         },
         enumerations={
             "TransactionType": (

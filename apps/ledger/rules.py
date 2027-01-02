@@ -79,9 +79,16 @@ def _transfer(amount: Money, context: PostingRuleAccounts) -> list[Posting]:
 
 
 def _card_payment(amount: Money, context: PostingRuleAccounts) -> list[Posting]:
+    """Less owed, less held. The transaction may have been read from either side:
+
+    the bank app shows money leaving, the card app shows a payment arriving.
+    """
+
+    liability = _require_liability(context)
+    paid_from = _require_transfer(context) if liability == context.account else context.account
     return [
-        Posting(_require_liability(context), LedgerEntry.EntryType.DEBIT, amount),
-        Posting(context.account, LedgerEntry.EntryType.CREDIT, amount),
+        Posting(liability, LedgerEntry.EntryType.DEBIT, amount),
+        Posting(paid_from, LedgerEntry.EntryType.CREDIT, amount),
     ]
 
 
@@ -149,21 +156,3 @@ def post_transaction_by_type(
         data_key=data_key,
         key_version=key_version,
     )
-
-
-def confirm_and_post(
-    transaction: CanonicalTransaction,
-    context: PostingRuleAccounts,
-    *,
-    data_key: bytes | None = None,
-    key_version: int = 1,
-) -> None:
-    """Confirm a transaction and post it, together or not at all.
-
-    Confirmed first because the ledger only accepts confirmed rows. Callers hold
-    a database transaction, so a posting that fails takes the confirmation back.
-    """
-
-    transaction.status = CanonicalTransaction.Status.CONFIRMED
-    transaction.save(update_fields=["status", "updated_at"])
-    post_transaction_by_type(transaction, context, data_key=data_key, key_version=key_version)

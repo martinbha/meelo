@@ -9,6 +9,7 @@ from apps.core import metrics
 from apps.core.crypto import decrypt_model_field
 from apps.core.errors import ConflictError, ForbiddenError
 from apps.core.models import AuditEvent
+from apps.ledger.confirmation import posting_problem
 from apps.ledger.models import LedgerEntry
 from apps.observations.models import ImportedObservation
 from apps.observations.review import (
@@ -32,7 +33,6 @@ from apps.transactions.money import read_money
 from tests.factories import (
     make_account,
     make_document,
-    make_ledger_accounts,
     make_ocr_run,
     make_user,
 )
@@ -523,7 +523,6 @@ def test_actions_refuse_observations_owned_by_another_user(owner: Any) -> None:
 def test_ledger_posting_and_status_change_are_atomic(owner: Any) -> None:
     row = seed(owner, parsed())[0]
     account = make_account(owner)
-    ledger_accounts = make_ledger_accounts(owner, account)
 
     canonical = accept_observation(
         row.pk,
@@ -531,7 +530,7 @@ def test_ledger_posting_and_status_change_are_atomic(owner: Any) -> None:
         data_key=KEY,
         financial_account=account,
         transaction_type=CanonicalTransaction.TransactionType.PURCHASE,
-        ledger_accounts=ledger_accounts,
+        post=True,
     )
 
     row.refresh_from_db()
@@ -541,23 +540,38 @@ def test_ledger_posting_and_status_change_are_atomic(owner: Any) -> None:
     assert row.canonical_transaction_id == canonical.pk
 
 
-def test_a_failed_ledger_posting_rolls_back_the_acceptance(owner: Any) -> None:
-    from apps.ledger.rules import PostingRuleAccounts
-
+def test_a_row_missing_the_other_account_is_accepted_as_a_draft(owner: Any) -> None:
     row = seed(owner, parsed())[0]
-    account = make_account(owner)
-    ledger_accounts = make_ledger_accounts(owner, account)
-    # A transfer needs a destination account; without one the posting fails.
-    incomplete = PostingRuleAccounts(account=ledger_accounts.account)
 
-    with pytest.raises(Exception):  # noqa: B017 - any posting failure must roll back
+    canonical = accept_observation(
+        row.pk,
+        user=owner,
+        data_key=KEY,
+        financial_account=make_account(owner),
+        transaction_type=CanonicalTransaction.TransactionType.INTERNAL_TRANSFER,
+        post=True,
+    )
+
+    assert canonical.status == CanonicalTransaction.Status.DRAFT
+    assert posting_problem(canonical) == "Choose the account the money was moved to."
+    assert LedgerEntry.objects.count() == 0
+
+
+def test_a_failed_ledger_posting_rolls_back_the_acceptance(owner: Any, monkeypatch: Any) -> None:
+    row = seed(owner, parsed())[0]
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise ConflictError("The ledger refused.")
+
+    monkeypatch.setattr("apps.ledger.confirmation.post_transaction_by_type", refuse)
+    with pytest.raises(ConflictError):
         accept_observation(
             row.pk,
             user=owner,
             data_key=KEY,
-            financial_account=account,
-            transaction_type=CanonicalTransaction.TransactionType.INTERNAL_TRANSFER,
-            ledger_accounts=incomplete,
+            financial_account=make_account(owner),
+            transaction_type=CanonicalTransaction.TransactionType.PURCHASE,
+            post=True,
         )
 
     row.refresh_from_db()

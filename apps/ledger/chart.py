@@ -79,6 +79,10 @@ OPENING_BALANCE_EQUITY_NAME = "Opening balances"
 SPENDING_BLIND_INDEX = "system-spending"
 SPENDING_NAME = "Spending"
 
+#: The same for money earned.
+INCOME_BLIND_INDEX = "system-income"
+INCOME_NAME = "Income"
+
 _CODE_SUFFIX = re.compile(r"^\d+$")
 
 
@@ -182,6 +186,22 @@ def ensure_spending_account(
         account_type=LedgerAccount.AccountType.EXPENSE,
         name=SPENDING_NAME,
         name_blind_index=SPENDING_BLIND_INDEX,
+        is_system=True,
+        data_key=data_key,
+        key_version=key_version,
+    )
+
+
+def ensure_income_account(
+    user: Any, *, data_key: bytes | None = None, key_version: int = 1
+) -> LedgerAccount:
+    """The income account money earned is posted against, created if absent."""
+
+    return _get_or_create_account(
+        user=user,
+        account_type=LedgerAccount.AccountType.INCOME,
+        name=INCOME_NAME,
+        name_blind_index=INCOME_BLIND_INDEX,
         is_system=True,
         data_key=data_key,
         key_version=key_version,

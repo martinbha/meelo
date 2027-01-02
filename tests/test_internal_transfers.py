@@ -22,7 +22,6 @@ from apps.core.models import AuditEvent
 from apps.ledger.balances import account_balances
 from apps.ledger.models import LedgerEntry
 from apps.ledger.posting import entry_amount
-from apps.ledger.rules import PostingRuleAccounts
 from apps.observations.models import ImportedObservation
 from apps.observations.review import accept_observation
 from apps.observations.services import import_parser_selection
@@ -470,14 +469,12 @@ def test_confirmation_leaves_the_parser_guess_intact(owner: Any) -> None:
 def test_confirming_posts_the_ledger_in_the_same_transaction(owner: Any) -> None:
     outgoing, incoming, checking, savings = seed_transfer(owner)
     match = propose(owner, outgoing, incoming)
-    source = make_ledger_accounts(owner, checking, prefix="tr").account
-    destination = make_ledger_accounts(owner, savings, prefix="tr2").account
 
     transfer = confirm_internal_transfer(
         match.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=source, transfer_account=destination),
+        post=True,
     )
 
     assert transfer.status == CanonicalTransaction.Status.CONFIRMED
@@ -497,7 +494,7 @@ def test_unlinking_a_transfer_reverses_the_ledger_and_reopens_both_rows(owner: A
         match.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=source, transfer_account=destination),
+        post=True,
     )
 
     unlink_match(match.pk, user=owner, data_key=KEY)
@@ -534,13 +531,13 @@ def test_unlinking_a_transfer_reverses_the_ledger_and_reopens_both_rows(owner: A
         reopened.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=source, transfer_account=destination),
+        post=True,
     )
     retry = confirm_internal_transfer(
         reopened.pk,
         user=owner,
         data_key=KEY,
-        ledger_accounts=PostingRuleAccounts(account=source, transfer_account=destination),
+        post=True,
     )
     transfer.refresh_from_db()
     reopened.refresh_from_db()
@@ -577,10 +574,7 @@ def test_concurrent_reconfirmation_after_reopen_converges_on_new_event_on_postgr
     match = propose(owner, outgoing, incoming)
     source = make_ledger_accounts(owner, checking, prefix="revision-source").account
     destination = make_ledger_accounts(owner, savings, prefix="revision-destination").account
-    ledger_accounts = PostingRuleAccounts(account=source, transfer_account=destination)
-    original = confirm_internal_transfer(
-        match.pk, user=owner, data_key=KEY, ledger_accounts=ledger_accounts
-    )
+    original = confirm_internal_transfer(match.pk, user=owner, data_key=KEY, post=True)
     unlink_match(match.pk, user=owner, data_key=KEY)
     reopened = link_observations(
         user=owner,
@@ -601,7 +595,7 @@ def test_concurrent_reconfirmation_after_reopen_converges_on_new_event_on_postgr
                 reopened.pk,
                 user=thread_owner,
                 data_key=KEY,
-                ledger_accounts=ledger_accounts,
+                post=True,
             )
             return str(transaction.pk)
         finally:

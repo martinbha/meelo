@@ -26,8 +26,8 @@ from django.db.models import Q, QuerySet
 from apps.categorization.engine import CategorySource
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError
-from apps.ledger.rules import PostingRuleAccounts, confirm_and_post
-from apps.observations.models import ImportedObservation
+from apps.ledger.confirmation import confirm_transaction
+from apps.observations.models import ImportedObservation, awaiting_decision
 from apps.observations.review import decrypt_observation, link_accepted, lock_observation
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import REFUND_SOURCE, save_once, source_key_for_revision
@@ -81,7 +81,7 @@ def propose_refund_matches(
         row
         for row in candidates
         if row.direction == ImportedObservation.Direction.CREDIT
-        and row.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
+        and row.is_open
         and row.canonical_transaction_id is None
     ]
     purchases = [row for row in candidates if row.direction == ImportedObservation.Direction.DEBIT]
@@ -117,9 +117,9 @@ def unmatched_refunds(user: Any) -> QuerySet[ImportedObservation]:
     }
     return (
         ImportedObservation.objects.filter(
+            awaiting_decision(),
             user_id=user.pk,
             direction=ImportedObservation.Direction.CREDIT,
-            review_status=ImportedObservation.ReviewStatus.UNREVIEWED,
             canonical_transaction__isnull=True,
         )
         .exclude(pk__in=claimed_ids)
@@ -181,7 +181,7 @@ def confirm_refund_match(
     *,
     user: Any,
     data_key: bytes,
-    ledger_accounts: PostingRuleAccounts | None = None,
+    post: bool = False,
     key_version: int = 1,
 ) -> CanonicalTransaction:
     """Confirm one refund candidate as a refund against its purchase's category."""
@@ -273,13 +273,10 @@ def confirm_refund_match(
     except ValidationError as exc:
         raise ReconciliationError(f"The refund event is invalid: {exc}") from exc
     canonical, created = save_once(canonical)
-    if not created:
-        # An earlier attempt already recorded this refund; posting again would
-        # double its ledger entries.
-        ledger_accounts = None
-
-    if ledger_accounts is not None:
-        confirm_and_post(canonical, ledger_accounts, data_key=data_key, key_version=key_version)
+    if created and post:
+        canonical = confirm_transaction(
+            canonical.pk, user=user, data_key=data_key, key_version=key_version
+        )
 
     link_accepted(refund, canonical, user=user)
 
@@ -300,7 +297,7 @@ def confirm_refund_match(
             "category_inherited": canonical.category_id is not None,
             "superseded_candidates": len(superseded),
             "score": match.match_score,
-            "posted": ledger_accounts is not None,
+            "posted": canonical.status == CanonicalTransaction.Status.CONFIRMED,
         },
     )
     return canonical

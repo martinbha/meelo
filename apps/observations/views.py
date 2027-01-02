@@ -24,6 +24,7 @@ from apps.core.selection_labels import (
     financial_account_label,
     payment_instrument_label,
 )
+from apps.ledger.confirmation import posting_problem
 from apps.processing.forms import DocumentOverrideForm
 from apps.processing.models import SourceDocument
 from apps.processing.overrides import set_document_overrides
@@ -38,6 +39,7 @@ from apps.processing.storage import ALLOWED_UPLOAD_TYPES
 # depends on observations' services, never on this module, so importing it
 # here composes the two without creating a cycle.
 from apps.reconciliation.services import queue_match_ids
+from apps.transactions.models import CanonicalTransaction
 
 from .forms import MergeForm, ObservationCorrectionForm, ReviewActionForm
 from .models import ImportedObservation
@@ -281,7 +283,7 @@ class ObservationActionView(LoginRequiredMixin, View):
         if not form.is_valid():
             messages.error(request, "The acceptance could not be processed.")
             return
-        accept_observation(
+        canonical = accept_observation(
             observation.pk,
             user=request.user,
             data_key=request_data_key(request),
@@ -291,8 +293,13 @@ class ObservationActionView(LoginRequiredMixin, View):
             confirmed=bool(form.cleaned_data.get("confirmed")),
             allow_repeat=request.POST.get("allow_repeat") == "1",
             search_key=request_search_key(request),
+            post=True,
         )
-        messages.success(request, "The transaction was recorded.")
+        problem = posting_problem(canonical)
+        if canonical.status == CanonicalTransaction.Status.DRAFT and problem:
+            messages.warning(request, f"Saved as a draft, so no balance includes it yet. {problem}")
+        else:
+            messages.success(request, "The transaction was recorded.")
 
     def _reject(self, request: HttpRequest, observation: ImportedObservation) -> None:
         reject_observation(observation.pk, user=request.user, reason=request.POST.get("reason", ""))

@@ -49,6 +49,13 @@ class ManualTransactionForm(forms.Form):
     payment_instrument = ReadableModelChoiceField(
         queryset=PaymentInstrument.objects.none(), required=False
     )
+    transfer_account = ReadableModelChoiceField(
+        queryset=FinancialAccount.objects.none(),
+        required=False,
+        label="Other account",
+        help_text="For transfers, cash withdrawals, and card or loan payments: the other "
+        "account of yours that is involved.",
+    )
     category = ReadableModelChoiceField(queryset=Category.objects.none(), required=False)
     merchant = forms.CharField(max_length=500, required=False)
     counterparty = forms.CharField(max_length=500, required=False)
@@ -72,6 +79,9 @@ class ManualTransactionForm(forms.Form):
         self.fields["financial_account"].queryset = selectable(  # type: ignore[attr-defined]
             FinancialAccount, user, keep=instance.financial_account_id if instance else None
         )
+        self.fields["transfer_account"].queryset = selectable(  # type: ignore[attr-defined]
+            FinancialAccount, user, keep=instance.transfer_account_id if instance else None
+        )
         self.fields["payment_instrument"].queryset = selectable(  # type: ignore[attr-defined]
             PaymentInstrument, user, keep=instance.payment_instrument_id if instance else None
         )
@@ -79,9 +89,10 @@ class ManualTransactionForm(forms.Form):
             Category, user, keep=instance.category_id if instance else None
         )
         if data_key is not None:
-            self.fields["financial_account"].set_label_builder(  # type: ignore[attr-defined]
-                lambda account: financial_account_label(account, user=user, data_key=data_key)
-            )
+            for field in ("financial_account", "transfer_account"):
+                self.fields[field].set_label_builder(  # type: ignore[attr-defined]
+                    lambda account: financial_account_label(account, user=user, data_key=data_key)
+                )
             self.fields["payment_instrument"].set_label_builder(  # type: ignore[attr-defined]
                 lambda instrument: payment_instrument_label(
                     instrument, user=user, data_key=data_key
@@ -113,6 +124,7 @@ class ManualTransactionForm(forms.Form):
             "transaction_type": instance.transaction_type,
             "financial_account": instance.financial_account_id,
             "payment_instrument": instance.payment_instrument_id,
+            "transfer_account": instance.transfer_account_id,
             "category": instance.category_id,
             "merchant": merchant,
             "counterparty": counterparty,
@@ -155,6 +167,8 @@ class ManualTransactionForm(forms.Form):
                 "This card posts to a different account. Choose the account it is linked to, "
                 "or a card linked to this account.",
             )
+        if account and cleaned.get("transfer_account") == account:
+            self.add_error("transfer_account", "Choose a different account from the one above.")
         amount = cleaned.get("amount")
         currency = cleaned.get("currency")
         if amount is None or currency is None:
@@ -213,6 +227,7 @@ class ManualTransactionForm(forms.Form):
             "transaction_type": data["transaction_type"],
             "financial_account": data["financial_account"],
             "payment_instrument": data.get("payment_instrument"),
+            "transfer_account": data.get("transfer_account"),
             "category": data.get("category"),
             "merchant": data.get("merchant", ""),
             "counterparty": data.get("counterparty", ""),

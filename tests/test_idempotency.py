@@ -46,7 +46,6 @@ from apps.transactions.models import CanonicalTransaction
 from tests.factories import (
     make_account,
     make_document,
-    make_ledger_accounts,
     make_ocr_run,
     make_user,
 )
@@ -245,7 +244,6 @@ def test_the_surrounding_transaction_survives_losing_the_race(owner: Any) -> Non
 def test_a_retried_acceptance_converges_on_one_transaction(owner: Any) -> None:
     rows = seed(owner, parsed())
     account = make_account(owner, name_blind_index="idem-accept")
-    context = make_ledger_accounts(owner, account, prefix="id")
 
     first = accept_observation(
         rows[0].pk,
@@ -253,7 +251,7 @@ def test_a_retried_acceptance_converges_on_one_transaction(owner: Any) -> None:
         data_key=KEY,
         financial_account=account,
         transaction_type=CanonicalTransaction.TransactionType.PURCHASE,
-        ledger_accounts=context,
+        post=True,
     )
     second = accept_observation(
         rows[0].pk,
@@ -261,7 +259,7 @@ def test_a_retried_acceptance_converges_on_one_transaction(owner: Any) -> None:
         data_key=KEY,
         financial_account=account,
         transaction_type=CanonicalTransaction.TransactionType.PURCHASE,
-        ledger_accounts=context,
+        post=True,
     )
 
     assert first.pk == second.pk

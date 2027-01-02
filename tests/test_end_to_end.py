@@ -52,7 +52,6 @@ from apps.transactions.money import read_money
 from tests.factories import (
     make_account,
     make_document,
-    make_ledger_accounts,
     make_ocr_run,
     make_user,
 )
@@ -95,7 +94,6 @@ def test_a_screenshot_becomes_a_report_a_ledger_and_a_backup(
     """The whole path, in the order a person walks it."""
 
     account = make_account(owner, name_encrypted="checking", name_blind_index="e2e-checking")
-    ledger = make_ledger_accounts(owner, account, prefix="e2e")
 
     # 1. A screenshot is parsed into candidate rows. Nothing is history yet.
     document = make_document(owner, file_sha256="e" * 64)
@@ -147,7 +145,7 @@ def test_a_screenshot_becomes_a_report_a_ledger_and_a_backup(
                 data_key=data_key,
                 financial_account=account,
                 transaction_type=kind,
-                ledger_accounts=ledger,
+                post=True,
             )
         )
 

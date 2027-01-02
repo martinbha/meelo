@@ -6,11 +6,21 @@
   <section aria-labelledby="transactions-heading">
     <h1 id="transactions-heading">Transactions</h1>
     <p><a href="{% url 'transaction-new' %}">Add a transaction</a></p>
+    {% if draft_count %}
+      <p class="message message-warning">
+        {{ draft_count }} draft{{ draft_count|pluralize }} not included in account balances.
+        <a href="{% url 'transaction-list' %}?status=draft">Show drafts</a>
+      </p>
+      <form method="post" action="{% url 'drafts-confirm' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-secondary">Confirm all drafts</button>
+      </form>
+    {% endif %}
     {% if transactions %}
       <ul>
         {% for transaction in transactions %}
           <li>
-            {{ transaction.occurred_at }} · {{ transaction.transaction_type }} · {{ transaction.display_merchant }} · {{ transaction.display_amount.format }} · {{ transaction.display_category }} · {{ transaction.display_card }}
+            {{ transaction.occurred_at }} · {{ transaction.get_transaction_type_display }}{% if transaction.status != 'confirmed' %} ({{ transaction.get_status_display }}){% endif %} · {{ transaction.display_merchant }} · {{ transaction.display_amount.format }} · {{ transaction.display_category }} · {{ transaction.display_card }}
             · <a href="{% url 'transaction-detail' transaction.pk %}">Details</a>
             · <a href="{% url 'transaction-category' transaction.pk %}">Categorize</a>
             {% if transaction.status == 'draft' %}· <a href="{% url 'transaction-edit' transaction.pk %}">Edit</a>{% endif %}

@@ -22,8 +22,8 @@ from django.db import transaction as db_transaction
 
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError
-from apps.ledger.rules import PostingRuleAccounts, confirm_and_post
-from apps.observations.models import ImportedObservation
+from apps.ledger.confirmation import confirm_transaction
+from apps.observations.models import ImportedObservation, awaiting_decision
 from apps.observations.review import decrypt_observation, link_accepted, lock_observation
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import TRANSFER_SOURCE, save_once, source_key_for_revision
@@ -62,8 +62,8 @@ def propose_internal_transfers(
     """
 
     queryset = ImportedObservation.objects.filter(
+        awaiting_decision(),
         user_id=user.pk,
-        review_status=ImportedObservation.ReviewStatus.UNREVIEWED,
         canonical_transaction__isnull=True,
         financial_account_guess__isnull=False,
         occurred_at__isnull=False,
@@ -96,13 +96,21 @@ def propose_internal_transfers(
     )
 
 
+class TransferAmountError(ReconciliationError):
+    """The two sides do not agree. The message is fixed text, so it is shown."""
+
+    @property
+    def public_message(self) -> str:
+        return self.message
+
+
 @db_transaction.atomic
 def confirm_internal_transfer(
     match_id: Any,
     *,
     user: Any,
     data_key: bytes,
-    ledger_accounts: PostingRuleAccounts | None = None,
+    post: bool = False,
     key_version: int = 1,
 ) -> CanonicalTransaction:
     """Confirm one internal-transfer candidate as a single canonical event.
@@ -160,8 +168,16 @@ def confirm_internal_transfer(
         raise ReconciliationError("An internal transfer needs two different accounts.")
 
     amount = decrypt_observation(outgoing, user=user, data_key=data_key).amount
+    arrived = decrypt_observation(incoming, user=user, data_key=data_key).amount
     if amount is None or amount.amount_minor <= 0:
         raise ReconciliationError("A transfer without a usable amount cannot be confirmed.")
+    if arrived != amount:
+        # One event has one amount. The difference is a fee or a misread digit,
+        # and recording either side as it stands would lose it.
+        raise TransferAmountError(
+            "The two rows show different amounts. Correct the wrong one, or accept them "
+            "separately and add the difference as a fee."
+        )
     if outgoing.occurred_at is None:
         raise ReconciliationError("A transfer without a date cannot be confirmed.")
 
@@ -183,6 +199,7 @@ def confirm_internal_transfer(
         currency=amount.resolved_currency.code,
         transaction_type=CanonicalTransaction.TransactionType.INTERNAL_TRANSFER,
         financial_account=source,
+        transfer_account=destination,
         status=CanonicalTransaction.Status.DRAFT,
         source_idempotency_key=source_key_for_revision(
             TRANSFER_SOURCE, match.pk, match.resolution_revision
@@ -197,15 +214,10 @@ def confirm_internal_transfer(
     except ValidationError as exc:
         raise ReconciliationError(f"The transfer event is invalid: {exc}") from exc
     canonical, created = save_once(canonical)
-    if not created:
-        # An earlier attempt already made this transfer. Its transaction is the
-        # one that counts, and posting again would double the entries.
-        ledger_accounts = None
-
-    if ledger_accounts is not None:
-        # Confirm before posting: the ledger only accepts confirmed rows, and a
-        # failure here rolls the whole confirmation back with it.
-        confirm_and_post(canonical, ledger_accounts, data_key=data_key, key_version=key_version)
+    if created and post:
+        canonical = confirm_transaction(
+            canonical.pk, user=user, data_key=data_key, key_version=key_version
+        )
 
     for side in (outgoing, incoming):
         # ``transaction_type_guess`` stays as the parser left it. It is
@@ -228,7 +240,7 @@ def confirm_internal_transfer(
             "incoming_observation_id": str(incoming.pk),
             "resolution_revision": match.resolution_revision,
             "score": match.match_score,
-            "posted": ledger_accounts is not None,
+            "posted": canonical.status == CanonicalTransaction.Status.CONFIRMED,
         },
     )
     return canonical

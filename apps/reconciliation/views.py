@@ -184,6 +184,7 @@ class MatchActionView(LoginRequiredMixin, View):
                     user=request.user,
                     data_key=request_data_key(request),
                     key_version=_key_version(request),
+                    post=True,
                 )
                 messages.success(request, "The transfer was recorded as one event.")
             elif match.match_type == ReconciliationMatch.MatchType.REFUND_MATCH:
@@ -192,6 +193,7 @@ class MatchActionView(LoginRequiredMixin, View):
                     user=request.user,
                     data_key=request_data_key(request),
                     key_version=_key_version(request),
+                    post=True,
                 )
                 messages.success(request, "The refund was applied to its purchase category.")
             else:

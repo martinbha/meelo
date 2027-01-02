@@ -234,6 +234,11 @@ ERROR_CATALOGUE: Final[Mapping[str, ErrorDefinition]] = MappingProxyType(
             "That reconciliation action cannot be completed.",
             "Reload the reconciliation queue and try again.",
         ),
+        "POSTING_BLOCKED": ErrorDefinition(
+            "This transaction needs more detail before it can be confirmed.",
+            "Edit the transaction, then confirm it.",
+            status_code=409,
+        ),
         "CURRENCY_MISMATCH": ErrorDefinition(
             "The amounts use different currencies.", "Choose values with the same currency."
         ),

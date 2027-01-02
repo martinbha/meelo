@@ -231,7 +231,7 @@ def accept_rows(scenario: ReconciliationScenario, world: dict[str, Any], user: A
             data_key=KEY,
             financial_account=account,
             transaction_type=acceptance.transaction_type,
-            ledger_accounts=world["ledger"].get(account.pk),
+            post=account.pk in world["ledger"],
             confirmed=True,
         )
 

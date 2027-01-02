@@ -67,8 +67,10 @@ from apps.reports.views import (
     WorkloadReportView,
 )
 from apps.transactions.views import (
+    DraftsConfirmView,
     ManualTransactionCreateView,
     ManualTransactionUpdateView,
+    TransactionConfirmView,
     TransactionDeleteView,
     TransactionDetailView,
     TransactionListView,
@@ -135,6 +137,12 @@ urlpatterns = [
     ),
     path("transactions/", TransactionListView.as_view(), name="transaction-list"),
     path("transactions/new/", ManualTransactionCreateView.as_view(), name="transaction-new"),
+    path("transactions/confirm/", DraftsConfirmView.as_view(), name="drafts-confirm"),
+    path(
+        "transactions/<uuid:pk>/confirm/",
+        TransactionConfirmView.as_view(),
+        name="transaction-confirm",
+    ),
     path("transactions/<uuid:pk>/", TransactionDetailView.as_view(), name="transaction-detail"),
     path(
         "transactions/<uuid:pk>/category/",

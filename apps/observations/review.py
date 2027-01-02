@@ -35,7 +35,7 @@ from apps.core.searchable import counterparty_index
 from apps.core.value_objects import Currency, InvalidCurrencyError, Money
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
-from apps.ledger.rules import PostingRuleAccounts, confirm_and_post
+from apps.ledger.confirmation import confirm_if_ready
 from apps.processing.retention import complete_review
 from apps.transactions.idempotency import (
     OBSERVATION_SOURCE,
@@ -476,7 +476,7 @@ def accept_observation(
     data_key: bytes,
     financial_account: FinancialAccount | None = None,
     transaction_type: str | None = None,
-    ledger_accounts: PostingRuleAccounts | None = None,
+    post: bool = False,
     confirmed: bool = False,
     allow_repeat: bool = False,
     key_version: int = 1,
@@ -600,12 +600,12 @@ def accept_observation(
     except ValidationError as exc:
         raise ObservationActionError(f"The canonical transaction is invalid: {exc}") from exc
     canonical, created = save_once(canonical)
-    if created and ledger_accounts is not None:
-        # Confirm before posting: the ledger only accepts confirmed rows, and a
-        # failure here rolls back the acceptance with it. Skipped when another
-        # attempt won the race — its transaction is the one that counts, and
-        # posting against it again would double the entries.
-        confirm_and_post(canonical, ledger_accounts, data_key=data_key, key_version=key_version)
+    if created and post:
+        # Inside this transaction, so a posting that fails takes the acceptance
+        # with it. A row that does not say enough to post stays a draft.
+        canonical = confirm_if_ready(
+            canonical, user=user, data_key=data_key, key_version=key_version
+        )
 
     if created:
         _start_installment_plan(observation, canonical, user=user)
@@ -623,7 +623,7 @@ def accept_observation(
             # log has to describe the transaction that actually exists.
             "transaction_type": canonical.transaction_type,
             **category_metadata(canonical),
-            "posted": created and ledger_accounts is not None,
+            "posted": canonical.status == CanonicalTransaction.Status.CONFIRMED,
             "converged": not created,
         },
     )

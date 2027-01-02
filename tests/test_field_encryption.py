@@ -54,7 +54,6 @@ from apps.transactions.services import create_manual_transaction, update_manual_
 from tests.factories import (
     make_account,
     make_document,
-    make_ledger_accounts,
     make_ocr_run,
     make_user,
 )
@@ -482,7 +481,6 @@ def test_accepting_an_observation_stores_nothing_readable(owner: Any, account: A
 def test_ledger_entries_store_nothing_readable(owner: Any, account: Any) -> None:
     """An entry amount is a second copy of money already encrypted."""
 
-    context_accounts = make_ledger_accounts(owner, account, prefix="enc")
     document = make_document(owner, file_sha256="f" * 64)
     run = make_ocr_run(owner, document)
     row = import_parser_selection(
@@ -503,7 +501,7 @@ def test_ledger_entries_store_nothing_readable(owner: Any, account: Any) -> None
         data_key=KEY,
         financial_account=account,
         transaction_type=CanonicalTransaction.TransactionType.PURCHASE,
-        ledger_accounts=context_accounts,
+        post=True,
     )
 
     entries = list(LedgerEntry.objects.filter(transaction=transaction))

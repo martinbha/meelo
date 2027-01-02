@@ -8,7 +8,9 @@
     <form method="post">
       {% csrf_token %}
       {{ form.as_p }}
-      <button type="submit" class="btn btn-primary">Save transaction</button>
+      <button type="submit" name="confirm" value="1" class="btn btn-primary">Save and confirm</button>
+      <button type="submit" class="btn btn-outline-secondary">Save as draft</button>
+      <p class="field-help">Only confirmed transactions count in account balances. A confirmed one can no longer be edited here.</p>
     </form>
   </section>
 {% endblock %}

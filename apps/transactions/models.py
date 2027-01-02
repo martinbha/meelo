@@ -91,6 +91,16 @@ class CanonicalTransaction(EncryptedFieldsMixin, models.Model):
         blank=True,
         null=True,
     )
+    #: The user's other account in a movement: where a transfer or withdrawal
+    #: went, the card or loan a payment was for, or the bank account it left
+    #: when the payment was read from the card's own screen.
+    transfer_account = models.ForeignKey(
+        FinancialAccount,
+        on_delete=models.PROTECT,
+        related_name="incoming_transfers",
+        blank=True,
+        null=True,
+    )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.DRAFT)
     #: Deterministic key of whatever produced this transaction, so a retried
     #: worker or a double-clicked button converges on one row instead of
@@ -149,6 +159,7 @@ class CanonicalTransaction(EncryptedFieldsMixin, models.Model):
             "category": (Category, self.category_id),
             "financial_account": (FinancialAccount, self.financial_account_id),
             "payment_instrument": (PaymentInstrument, self.payment_instrument_id),
+            "transfer_account": (FinancialAccount, self.transfer_account_id),
             "created_by": (User, self.created_by_id),
         }
         if self.reviewed_by_id:
