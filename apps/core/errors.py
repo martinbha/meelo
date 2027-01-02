@@ -98,6 +98,11 @@ ERROR_CATALOGUE: Final[Mapping[str, ErrorDefinition]] = MappingProxyType(
         "DOCUMENT_PROCESSING_FAILED": _definition(
             "The document could not be processed.", "Try processing the screenshot again."
         ),
+        "SOURCE_UNAVAILABLE": _definition(
+            "The original screenshot is no longer stored.",
+            "Upload the same file again to restore it.",
+            status_code=409,
+        ),
         "TEMP_PATH_INVALID": _definition(
             "The stored screenshot is unavailable.", "Upload the screenshot again."
         ),
