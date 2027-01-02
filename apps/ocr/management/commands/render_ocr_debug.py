@@ -8,7 +8,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from apps.ocr.contracts import OcrConfiguration
-from apps.ocr.fixture_harness import render_debug_overlay
+from apps.ocr.debug_overlay import render_debug_overlay
 from apps.ocr.matching import TokenCandidate, match_engine_tokens
 from apps.ocr.paddle import PaddleOcrEngine
 from apps.ocr.preprocessing import PreprocessingSettings, preprocess_image, select_variant

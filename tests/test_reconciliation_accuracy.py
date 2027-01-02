@@ -5,9 +5,9 @@ from typing import Any
 
 import pytest
 
-from apps.reconciliation.accuracy import Accuracy, MatchKey, accuracy_by_match_type
 from apps.reconciliation.models import ReconciliationMatch
 from tests.factories import make_user
+from tests.support.reconciliation_accuracy import Accuracy, MatchKey, accuracy_by_match_type
 from tests.test_reconciliation_fixtures import SCENARIOS, build_world, detect
 
 pytestmark = pytest.mark.django_db

@@ -24,18 +24,18 @@ from apps.categorization.models import Category
 from apps.core.crypto import decrypt_model_field, encrypt_model_field
 from apps.core.key_management import get_user_data_key, provision_user_data_key
 from apps.instruments.models import PaymentInstrument
-from apps.reports.benchmark import (
+from apps.reports.breakdown import category_breakdown, merchant_breakdown, reconciles
+from apps.reports.overview import period_overview
+from apps.reports.spending import month_bounds, monthly_spending
+from apps.transactions.models import CanonicalTransaction
+from tests.factories import make_account, make_user
+from tests.support.report_benchmark import (
     BUDGET,
     SNAPSHOT_REVIEW_THRESHOLD,
     ReportTimings,
     decrypted_total,
     measure_report,
 )
-from apps.reports.breakdown import category_breakdown, merchant_breakdown, reconciles
-from apps.reports.overview import period_overview
-from apps.reports.spending import month_bounds, monthly_spending
-from apps.transactions.models import CanonicalTransaction
-from tests.factories import make_account, make_user
 
 pytestmark = pytest.mark.django_db
 

@@ -21,8 +21,8 @@ from django.test import Client
 from django.urls import Resolver404, resolve, reverse
 
 from apps.core.key_management import provision_user_data_key
-from config.routes import MOVED_ROUTES, SAMPLE_UUID, SPECIFICATION_ROUTES
 from tests.factories import make_user
+from tests.support.routes import MOVED_ROUTES, SAMPLE_UUID, SPECIFICATION_ROUTES
 
 PASSWORD = "route-password"
 

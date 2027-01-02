@@ -13,7 +13,7 @@ import pytest
 from django.apps import apps
 from django.db import models
 
-from apps.core.model_specification import CORE_MODELS, SUPPORTING_MODELS, ModelSpecification
+from tests.support.model_specification import CORE_MODELS, SUPPORTING_MODELS, ModelSpecification
 
 
 def _attribute_names(model: type[models.Model]) -> set[str]:
