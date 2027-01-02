@@ -72,11 +72,11 @@
 
     <nav class="pagination" aria-label="Queue pages">
       {% if page.has_previous %}
-        <a href="?page={{ page.page_number|add:'-1' }}">Previous</a>
+        <a href="?{% for name in selected_filters %}filter={{ name }}&amp;{% endfor %}page={{ page.page_number|add:'-1' }}">Previous</a>
       {% endif %}
       <span>Page {{ page.page_number }} of {{ page.page_count }}</span>
       {% if page.has_next %}
-        <a href="?page={{ page.page_number|add:'1' }}">Next</a>
+        <a href="?{% for name in selected_filters %}filter={{ name }}&amp;{% endfor %}page={{ page.page_number|add:'1' }}">Next</a>
       {% endif %}
     </nav>
   {% else %}

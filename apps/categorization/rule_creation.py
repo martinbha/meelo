@@ -29,7 +29,7 @@ from django.db import transaction as db_transaction
 from apps.core.audit import record_audit_event
 from apps.core.blind_index import SearchKey
 from apps.core.errors import InvalidRequestError
-from apps.observations.models import ImportedObservation
+from apps.observations.models import ImportedObservation, awaiting_decision
 from apps.transactions.models import CanonicalTransaction
 
 from .engine import SETTLED, CategorySource, classify
@@ -104,9 +104,9 @@ def preview_rule(
         raise InvalidRequestError("A card-scoped rule needs a card.")
 
     observations = ImportedObservation.objects.filter(
+        awaiting_decision(),
         user_id=user.pk,
         merchant_blind_index=transaction.merchant_blind_index,
-        review_status=ImportedObservation.ReviewStatus.UNREVIEWED,
     )
     if resolved is RuleScope.MERCHANT_AND_CARD:
         observations = observations.filter(

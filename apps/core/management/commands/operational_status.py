@@ -18,7 +18,7 @@ from django.db.models import Count
 
 from apps.core import metrics
 from apps.core.operational_health import worker_queue_summary
-from apps.observations.models import ImportedObservation
+from apps.observations.models import ImportedObservation, awaiting_decision
 from apps.processing.models import SourceDocument
 
 
@@ -98,7 +98,7 @@ class Command(BaseCommand):
             "failed": statuses.get(SourceDocument.Status.FAILED, 0),
             "cleanup_failures": SourceDocument.objects.exclude(cleanup_error_code="").count(),
             "unreviewed_observations": ImportedObservation.objects.filter(
-                review_status=ImportedObservation.ReviewStatus.UNREVIEWED
+                awaiting_decision()
             ).count(),
             "database_latency_ms": latency_ms,
             "database_available": database_available,
