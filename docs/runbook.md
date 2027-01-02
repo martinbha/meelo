@@ -201,7 +201,8 @@ loop, OCR, parser selection, and encryption at rest.
    Reject repeats from overlapping images. Confirm a flagged repeat only when
    the same merchant really charged the same amount again. Different spellings,
    dates or missing card information can prevent a match. A statement summary
-   alone cannot provide a merchant breakdown. Include the itemized pages.
+   alone cannot provide a merchant breakdown. Include the itemized pages. Its
+   total and due date are kept under Cards, Card statements.
 4. In Transactions, use Categorize to save an exact merchant rule. Use
    Categories to edit a monthly budget. Reports shows net spending by purchase
    date, including accepted drafts. Open a category to inspect its transactions.
@@ -210,9 +211,12 @@ loop, OCR, parser selection, and encryption at rest.
 
 Subscription suggestions require one matching charge on the same account and
 card in each of three months within four days of the same day of month.
-Installment estimates assume the imported amount is the entire purchase and
-the first payment falls in the purchase month. They exclude fees and interest.
-Check them against the card issuer before relying on them.
+
+Accepting a credit-card purchase that shows an installment count starts a plan
+under Cards, Installments. Apply each recorded card payment to it there. Applying
+everything that is left records an early payoff, and cancelling records the unpaid
+part as a refund. Either action confirms the purchase and posts it to the ledger.
+Expected amounts are equal parts without interest. Check them with the issuer.
 
 ## OCR models
 
@@ -501,7 +505,7 @@ Each of these was considered and left out, with a reason:
 - **Currency conversion.** Storing a converted amount means storing a rate and a
   date, and getting it subtly wrong forever. Currencies stay apart.
 - **General cash flow forecasts and savings goals.** Only category limits and
-  installment estimates are available.
+  expected installments are available.
 - **Mobile apps and a public API.** The web interface works on a phone.
 - **A hosted version.** The threat model assumes you own the machine.
 
