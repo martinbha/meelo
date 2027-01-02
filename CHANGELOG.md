@@ -4,9 +4,20 @@
 
 ### Added
 
+- Keep original screenshots encrypted until they are reviewed or their chosen period ends, and restore a missing one by uploading it again ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Record card statement totals and due dates, and compare them with recorded purchases and payments ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Track installment purchases through payments, early payoff and cancellation without counting them as spending twice ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Show ledger entries, source rows, matches and category history on each transaction ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Roll subcategories up into their parents in the category report, and add a month-by-month income and spending trend ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Set opening balances and account suffixes, create a card's liability account inline, and archive categories ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Apply category rules, including partial names, to manual transactions as well as imported ones ([#424](https://github.com/martinbha/meelo/pull/424)).
+
 - Track monthly spending from KB Kookmin, Hyundai and Samsung card screenshots with batch uploads, automatic categorization, duplicate warnings and category budgets ([#422](https://github.com/martinbha/meelo/pull/422)).
 
 ### Security
+
+- Ask for the password again before deleting a transaction ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Stop the admin from creating records it cannot encrypt ([#424](https://github.com/martinbha/meelo/pull/424)).
 
 - Encrypt uploaded filenames, count login failures per client address, and stop CSV exports running as formulas ([#423](https://github.com/martinbha/meelo/pull/423)).
 - Resume interrupted key rotations and keep category rules working after a search-key rotation ([#423](https://github.com/martinbha/meelo/pull/423)).
@@ -15,6 +26,11 @@
 - Run offline OCR within the worker memory budget using patched runtime dependencies ([#415](https://github.com/martinbha/meelo/pull/415)).
 
 ### Fixed
+
+- Highlight the right rows on a reviewed screenshot, including under the production content security policy ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Read a screenshot as the type its reviewer chose, even when its markings say otherwise ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Create the first master key on a fresh installation with `docker compose run --rm init-key` ([#424](https://github.com/martinbha/meelo/pull/424)).
+- Report a worker as unhealthy when it stops taking jobs, not only when the database is unreachable ([#424](https://github.com/martinbha/meelo/pull/424)).
 
 - Start the Compose stack healthy, with writable uploads and working migrations and backups ([#423](https://github.com/martinbha/meelo/pull/423)).
 - Apply the newest category rule, and keep categories chosen by hand ([#423](https://github.com/martinbha/meelo/pull/423)).
