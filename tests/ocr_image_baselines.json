@@ -1,0 +1,8 @@
+{
+  "institutions": {},
+  "maximum_seconds": {
+    "cold": 120,
+    "warm": 60
+  },
+  "versions": {}
+}
