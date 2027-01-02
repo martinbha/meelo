@@ -16,270 +16,259 @@ class ErrorDefinition:
     retryable: bool = False
 
 
-def _definition(
-    message: str,
-    recovery_hint: str,
-    *,
-    status_code: int = 400,
-    retryable: bool = False,
-) -> ErrorDefinition:
-    return ErrorDefinition(message, recovery_hint, status_code, retryable)
-
-
-# This is the single public catalogue for specification section 27. The text
-# deliberately describes the action a person can take without repeating an
-# exception, a path, a query, or any data from the failed request.
 ERROR_CATALOGUE: Final[Mapping[str, ErrorDefinition]] = MappingProxyType(
     {
-        "APPLICATION_ERROR": _definition(
+        "APPLICATION_ERROR": ErrorDefinition(
             "The request could not be completed.", "Try again or contact an operator."
         ),
-        "UNKNOWN_ERROR": _definition(
+        "UNKNOWN_ERROR": ErrorDefinition(
             "Something went wrong while completing the request.",
             "Try again. If the problem continues, contact an operator.",
             status_code=500,
         ),
-        "INVALID_REQUEST": _definition(
+        "INVALID_REQUEST": ErrorDefinition(
             "The request could not be accepted.", "Check the submitted information and try again."
         ),
-        "RESOURCE_NOT_FOUND": _definition(
+        "RESOURCE_NOT_FOUND": ErrorDefinition(
             "The requested item could not be found.",
             "Return to the previous page and try again.",
             status_code=404,
         ),
-        "FORBIDDEN": _definition(
+        "FORBIDDEN": ErrorDefinition(
             "You do not have permission to perform that action.",
             "Sign in with the account that owns the item.",
             status_code=403,
         ),
-        "CONFLICT": _definition(
+        "CONFLICT": ErrorDefinition(
             "The item changed before the action completed.",
             "Reload the page and try again.",
             status_code=409,
         ),
-        "INTERNAL_SERVER_ERROR": _definition(
+        "INTERNAL_SERVER_ERROR": ErrorDefinition(
             "An unexpected error occurred.",
             "Try again. If the problem continues, contact an operator.",
             status_code=500,
         ),
-        "DUPLICATE_UPLOAD": _definition(
+        "DUPLICATE_UPLOAD": ErrorDefinition(
             "This screenshot was already uploaded.",
             "Open the existing upload or choose a different screenshot.",
         ),
-        "FILE_TOO_LARGE": _definition(
+        "FILE_TOO_LARGE": ErrorDefinition(
             "The screenshot is larger than the allowed limit.",
             "Choose a smaller screenshot and try again.",
         ),
-        "INVALID_FILE_TYPE": _definition(
+        "INVALID_FILE_TYPE": ErrorDefinition(
             "The screenshot format or declared content type is not supported.",
             "Use a PNG, JPEG, or WebP screenshot.",
         ),
-        "IMAGE_DECODE_FAILED": _definition(
+        "IMAGE_DECODE_FAILED": ErrorDefinition(
             "The screenshot could not be read.",
             "Export the screenshot again and upload the new copy.",
         ),
-        "IMAGE_DIMENSIONS_TOO_LARGE": _definition(
+        "IMAGE_DIMENSIONS_TOO_LARGE": ErrorDefinition(
             "The screenshot dimensions exceed the safe limit.", "Crop the screenshot and try again."
         ),
-        "TEMP_STORAGE_FAILED": _definition(
+        "TEMP_STORAGE_FAILED": ErrorDefinition(
             "The screenshot could not be stored safely.",
             "Try again. If the problem continues, contact an operator.",
             retryable=True,
         ),
-        "CLEANUP_FAILED": _definition(
+        "CLEANUP_FAILED": ErrorDefinition(
             "The temporary screenshot could not be removed.",
             "Contact an operator to check storage cleanup.",
         ),
-        "DOCUMENT_NOT_FOUND": _definition(
+        "DOCUMENT_NOT_FOUND": ErrorDefinition(
             "The document could not be found.",
             "Return to the upload list and try again.",
             status_code=404,
         ),
-        "DOCUMENT_PROCESSING_FAILED": _definition(
+        "DOCUMENT_PROCESSING_FAILED": ErrorDefinition(
             "The document could not be processed.", "Try processing the screenshot again."
         ),
-        "SOURCE_UNAVAILABLE": _definition(
+        "SOURCE_UNAVAILABLE": ErrorDefinition(
             "The original screenshot is no longer stored.",
             "Upload the same file again to restore it.",
             status_code=409,
         ),
-        "TEMP_PATH_INVALID": _definition(
+        "TEMP_PATH_INVALID": ErrorDefinition(
             "The stored screenshot is unavailable.", "Upload the screenshot again."
         ),
-        "TEMP_FILE_MISSING": _definition(
+        "TEMP_FILE_MISSING": ErrorDefinition(
             "The stored screenshot is unavailable.", "Upload the screenshot again."
         ),
-        "UNSUPPORTED_TASK": _definition(
+        "UNSUPPORTED_TASK": ErrorDefinition(
             "The processing request is not supported by this worker.",
             "Contact an operator to update the application containers.",
         ),
-        "UNHANDLED_ERROR": _definition(
+        "UNHANDLED_ERROR": ErrorDefinition(
             "The document could not be processed.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "TASK_TIMEOUT": _definition(
+        "TASK_TIMEOUT": ErrorDefinition(
             "Document processing took too long.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "WORKER_LOST": _definition(
+        "WORKER_LOST": ErrorDefinition(
             "Processing stopped unexpectedly each time it was tried.",
             "Upload a smaller or cropped copy of the screenshot, or contact an operator.",
         ),
-        "OCR_CONFIGURATION_INVALID": _definition(
+        "OCR_CONFIGURATION_INVALID": ErrorDefinition(
             "Text recognition is not configured for this screenshot.",
             "Contact an operator to check the recognition configuration.",
         ),
-        "LANGUAGE_PACK_MISSING": _definition(
+        "LANGUAGE_PACK_MISSING": ErrorDefinition(
             "Text recognition could not load its language data.",
             "Contact an operator to install the required language data.",
         ),
-        "OCR_ENGINE_FAILED": _definition(
+        "OCR_ENGINE_FAILED": ErrorDefinition(
             "Text recognition could not read the screenshot.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "OCR_ENGINE_CRASHED": _definition(
+        "OCR_ENGINE_CRASHED": ErrorDefinition(
             "Text recognition stopped unexpectedly.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "OCR_ENGINE_TIMEOUT": _definition(
+        "OCR_ENGINE_TIMEOUT": ErrorDefinition(
             "Text recognition took too long.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "OCR_RESOURCE_EXHAUSTED": _definition(
+        "OCR_RESOURCE_EXHAUSTED": ErrorDefinition(
             "Text recognition exceeded the worker's memory limit.",
             "Try a smaller or less-detailed screenshot, or ask an operator to "
             "review worker capacity.",
             retryable=True,
         ),
-        "OCR_ALL_ENGINES_FAILED": _definition(
+        "OCR_ALL_ENGINES_FAILED": ErrorDefinition(
             "Text recognition could not read the screenshot.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "OCR_PARSE_HANDOFF_FAILED": _definition(
+        "OCR_PARSE_HANDOFF_FAILED": ErrorDefinition(
             "The recognized text could not be prepared for review.",
             "Try processing the screenshot again.",
         ),
-        "OCR_TIMEOUT": _definition(
+        "OCR_TIMEOUT": ErrorDefinition(
             "Text recognition took too long.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "ENGINE_TIMEOUT": _definition(
+        "ENGINE_TIMEOUT": ErrorDefinition(
             "Text recognition took too long.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "PADDLEOCR_FAILED": _definition(
+        "PADDLEOCR_FAILED": ErrorDefinition(
             "One text-recognition engine could not read the screenshot.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "TESSERACT_FAILED": _definition(
+        "TESSERACT_FAILED": ErrorDefinition(
             "One text-recognition engine could not read the screenshot.",
             "Try processing the screenshot again.",
             retryable=True,
         ),
-        "NO_TEXT_DETECTED": _definition(
+        "NO_TEXT_DETECTED": ErrorDefinition(
             "No readable text was found in the screenshot.",
             "Upload a clearer or uncropped screenshot.",
         ),
-        "PARSER_FAILED": _definition(
+        "PARSER_FAILED": ErrorDefinition(
             "The screenshot format could not be interpreted.",
             "Upload a supported screenshot and try again.",
         ),
-        "PARSER_NOT_FOUND": _definition(
+        "PARSER_NOT_FOUND": ErrorDefinition(
             "This screenshot format is not supported yet.",
             "Upload a supported screenshot or contact an operator.",
         ),
-        "RETRYABLE_ERROR": _definition(
+        "RETRYABLE_ERROR": ErrorDefinition(
             "The document could not be processed yet.",
             "The system will try again automatically.",
             retryable=True,
         ),
-        "PERMANENT_ERROR": _definition(
+        "PERMANENT_ERROR": ErrorDefinition(
             "The document could not be processed.",
             "Upload a new screenshot or contact an operator.",
         ),
-        "DATABASE_CONNECTION_FAILED": _definition(
+        "DATABASE_CONNECTION_FAILED": ErrorDefinition(
             "The service is temporarily unavailable.",
             "Try again shortly.",
             status_code=503,
             retryable=True,
         ),
-        "DATABASE_POOL_EXHAUSTED": _definition(
+        "DATABASE_POOL_EXHAUSTED": ErrorDefinition(
             "The service is temporarily busy.",
             "Try again shortly.",
             status_code=503,
             retryable=True,
         ),
-        "DATABASE_WRITE_FAILED": _definition(
+        "DATABASE_WRITE_FAILED": ErrorDefinition(
             "The change could not be saved.", "Try again shortly.", retryable=True
         ),
-        "DECRYPTION_FAILED": _definition(
+        "DECRYPTION_FAILED": ErrorDefinition(
             "The protected data could not be read.",
             "Try again. If the problem continues, contact an operator.",
             retryable=True,
         ),
-        "ENCRYPTION_FAILED": _definition(
+        "ENCRYPTION_FAILED": ErrorDefinition(
             "The protected data could not be saved.",
             "Try again. If the problem continues, contact an operator.",
             retryable=True,
         ),
-        "OBSERVATION_IMPORT_FAILED": _definition(
+        "OBSERVATION_IMPORT_FAILED": ErrorDefinition(
             "The recognized rows could not be prepared for review.",
             "Try processing the screenshot again.",
         ),
-        "OBSERVATION_ACTION_INVALID": _definition(
+        "OBSERVATION_ACTION_INVALID": ErrorDefinition(
             "That review action is not available for this row.",
             "Reload the review queue and try again.",
         ),
-        "REPROCESS_NOT_ALLOWED": _definition(
+        "REPROCESS_NOT_ALLOWED": ErrorDefinition(
             "This screenshot cannot be processed again.",
             "Upload the screenshot again if a new result is needed.",
         ),
-        "RECONCILIATION_INVALID": _definition(
+        "RECONCILIATION_INVALID": ErrorDefinition(
             "That reconciliation action cannot be completed.",
             "Reload the reconciliation queue and try again.",
         ),
-        "CURRENCY_MISMATCH": _definition(
+        "CURRENCY_MISMATCH": ErrorDefinition(
             "The amounts use different currencies.", "Choose values with the same currency."
         ),
-        "INVALID_CURRENCY": _definition(
+        "INVALID_CURRENCY": ErrorDefinition(
             "The currency is not supported.", "Choose a supported currency and try again."
         ),
-        "INVALID_MONEY": _definition(
+        "INVALID_MONEY": ErrorDefinition(
             "The amount is not valid.", "Enter a whole amount in the smallest currency unit."
         ),
-        "INVALID_DATE": _definition("The date is not valid.", "Enter a valid transaction date."),
-        "INVALID_DATE_CONTEXT": _definition(
+        "INVALID_DATE": ErrorDefinition(
+            "The date is not valid.", "Enter a valid transaction date."
+        ),
+        "INVALID_DATE_CONTEXT": ErrorDefinition(
             "The date could not be resolved.", "Correct the date in the review form."
         ),
-        "BLIND_INDEX_FAILED": _definition(
+        "BLIND_INDEX_FAILED": ErrorDefinition(
             "The protected search value could not be prepared.",
             "Try again. If the problem continues, contact an operator.",
         ),
-        "INVALID_CIPHERTEXT": _definition(
+        "INVALID_CIPHERTEXT": ErrorDefinition(
             "The protected data could not be verified.",
             "Contact an operator to check the protected data.",
         ),
-        "MALFORMED_PAYLOAD": _definition(
+        "MALFORMED_PAYLOAD": ErrorDefinition(
             "The protected value is not valid.",
             "Try again. If the problem continues, contact an operator.",
         ),
-        "KEY_MANAGEMENT_FAILED": _definition(
+        "KEY_MANAGEMENT_FAILED": ErrorDefinition(
             "Protected data is temporarily unavailable.",
             "Contact an operator to check key configuration.",
         ),
-        "BACKUP_FAILED": _definition(
+        "BACKUP_FAILED": ErrorDefinition(
             "The backup could not be created or read.", "Check the backup settings and try again."
         ),
-        "EXPORT_FAILED": _definition(
+        "EXPORT_FAILED": ErrorDefinition(
             "The export could not be created or read.", "Check the export request and try again."
         ),
     }
