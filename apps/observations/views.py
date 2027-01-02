@@ -264,7 +264,15 @@ class ObservationActionView(LoginRequiredMixin, View):
         return redirect("observation-review", pk=observation.source_document_id)
 
     def _correct(self, request: HttpRequest, observation: ImportedObservation) -> None:
-        form = ObservationCorrectionForm(request.POST, user=request.user)
+        form = ObservationCorrectionForm(
+            request.POST,
+            user=request.user,
+            # The row's current mapping stays valid even if it was deactivated since.
+            initial={
+                "financial_account_guess": observation.financial_account_guess_id,
+                "payment_instrument_guess": observation.payment_instrument_guess_id,
+            },
+        )
         if not form.is_valid():
             messages.error(request, "The correction could not be saved; check the fields.")
             return

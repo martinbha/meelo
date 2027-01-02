@@ -13,6 +13,7 @@ from apps.core.crypto import InvalidCiphertextError, is_encrypted_value
 from apps.core.currencies import UnknownCurrencyError, definition_for, normalize_code
 from apps.core.encrypted_values import MalformedPayloadError
 from apps.core.form_fields import ReadableModelChoiceField
+from apps.core.ownership import selectable
 from apps.core.selection_labels import (
     category_label,
     financial_account_label,
@@ -66,11 +67,13 @@ class ManualTransactionForm(forms.Form):
         self.instance = instance
         self._source_values_unreadable = False
         super().__init__(**kwargs)
-        self.fields["financial_account"].queryset = FinancialAccount.objects.filter(  # type: ignore[attr-defined]
-            user=user, is_active=True
+        # A draft keeps the account and card it was saved with even after they are
+        # deactivated; only new choices are limited to active ones.
+        self.fields["financial_account"].queryset = selectable(  # type: ignore[attr-defined]
+            FinancialAccount, user, keep=instance.financial_account_id if instance else None
         )
-        self.fields["payment_instrument"].queryset = PaymentInstrument.objects.filter(  # type: ignore[attr-defined]
-            user=user, is_active=True
+        self.fields["payment_instrument"].queryset = selectable(  # type: ignore[attr-defined]
+            PaymentInstrument, user, keep=instance.payment_instrument_id if instance else None
         )
         self.fields["category"].queryset = Category.objects.filter(user=user)  # type: ignore[attr-defined]
         if data_key is not None:

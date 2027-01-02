@@ -14,7 +14,7 @@ from django import forms
 
 from apps.categorization.models import Category
 from apps.core.form_fields import ReadableModelChoiceField
-from apps.core.ownership import owned_queryset
+from apps.core.ownership import owned_queryset, selectable
 from apps.core.selection_labels import (
     category_label,
     financial_account_label,
@@ -52,11 +52,11 @@ class ObservationCorrectionForm(forms.Form):
         super().__init__(*args, **kwargs)
         # Choices are scoped to the reviewer so a crafted form cannot attach
         # another user's account, card, or category to an observation.
-        self.fields["financial_account_guess"].queryset = owned_queryset(  # type: ignore[attr-defined]
-            FinancialAccount, user
+        self.fields["financial_account_guess"].queryset = selectable(  # type: ignore[attr-defined]
+            FinancialAccount, user, keep=self.initial.get("financial_account_guess")
         )
-        self.fields["payment_instrument_guess"].queryset = owned_queryset(  # type: ignore[attr-defined]
-            PaymentInstrument, user
+        self.fields["payment_instrument_guess"].queryset = selectable(  # type: ignore[attr-defined]
+            PaymentInstrument, user, keep=self.initial.get("payment_instrument_guess")
         )
         self.fields["category_guess"].queryset = owned_queryset(Category, user)  # type: ignore[attr-defined]
         if data_key is not None:
@@ -108,7 +108,7 @@ class ReviewActionForm(forms.Form):
 
     def __init__(self, *args: Any, user: Any, data_key: bytes | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.fields["financial_account"].queryset = owned_queryset(  # type: ignore[attr-defined]
+        self.fields["financial_account"].queryset = selectable(  # type: ignore[attr-defined]
             FinancialAccount, user
         )
         if data_key is not None:
