@@ -48,6 +48,9 @@ class Category(EncryptedFieldsMixin, models.Model):
     )
     category_type = models.CharField(max_length=16, choices=CategoryType.choices)
     is_system = models.BooleanField(default=False)
+    #: False once archived: hidden from new choices and no longer applied
+    #: automatically, but still named wherever history refers to it.
+    is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

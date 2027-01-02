@@ -47,6 +47,8 @@ class AuditEvent(models.Model):
         INTERNAL_TRANSFER_CONFIRMED = "internal_transfer_confirmed", "Internal transfer confirmed"
         REFUND_MATCHED = "refund_matched", "Refund matched to a purchase"
         CATEGORY_CHANGED = "category_changed", "Category changed"
+        CATEGORY_ARCHIVED = "category_archived", "Category archived"
+        CATEGORY_RESTORED = "category_restored", "Category restored"
         PAYMENT_INSTRUMENT_CHANGED = "payment_instrument_changed", "Payment instrument changed"
         MERCHANT_ALIAS_CREATED = "merchant_alias_created", "Merchant alias created"
         CATEGORY_RULE_CREATED = "category_rule_created", "Category rule created"

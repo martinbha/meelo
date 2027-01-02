@@ -421,7 +421,8 @@ CORE_MODELS: tuple[ModelSpecification, ...] = (
             "updated_at",
         ),
         additional={
-            "monthly_budget_encrypted": "Optional monthly category limit including currency."
+            "is_active": "Archiving: hides a category from new choices while history keeps it.",
+            "monthly_budget_encrypted": "Optional monthly category limit including currency.",
         },
     ),
     ModelSpecification(
