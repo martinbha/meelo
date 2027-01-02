@@ -18,7 +18,10 @@
       {% if transaction.status == 'draft' %}
         <a href="{% url 'transaction-edit' transaction.pk %}">Edit</a> ·
       {% endif %}
-      <a href="{% url 'transaction-delete' transaction.pk %}">Delete</a> ·
+      {% if transaction.status != 'voided' %}
+        <a href="{% url 'transaction-category' transaction.pk %}">Change category</a> ·
+        <a href="{% url 'transaction-delete' transaction.pk %}">Delete</a> ·
+      {% endif %}
       <a href="{% url 'transaction-list' %}">Back to transactions</a>
     </p>
   </section>

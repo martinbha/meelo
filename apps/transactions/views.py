@@ -70,6 +70,15 @@ class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore
         if not request.user.is_authenticated:
             return self.handle_no_permission()
         self.instance = get_owned_object_or_404(CanonicalTransaction, request.user, pk=kwargs["pk"])
+        if request.method == "GET" and self.instance.status != CanonicalTransaction.Status.DRAFT:
+            # Confirmed and voided rows are history. Offering a form whose every
+            # submission is refused would only waste the person's typing.
+            messages.info(
+                request,
+                "Only drafts can be edited. Change the category here, or delete this "
+                "transaction and enter it again.",
+            )
+            return redirect("transaction-detail", pk=self.instance.pk)
         return super().dispatch(request, *args, **kwargs)  # type: ignore[return-value]
 
     def get_form_kwargs(self) -> dict[str, Any]:
