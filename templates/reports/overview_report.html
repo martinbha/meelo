@@ -15,6 +15,7 @@
     <a href="{% url 'report-merchants' %}?year={{ year }}&amp;month={{ month }}">By merchant</a>
     <a href="{% url 'report-accounts' %}?year={{ year }}&amp;month={{ month }}">By account</a>
     <a href="{% url 'report-cards' %}?year={{ year }}&amp;month={{ month }}">By card</a>
+    <a href="{% url 'report-outstanding' %}">Outstanding</a>
   </nav>
 
   <form method="get" class="report-filters" hx-boost="false">
