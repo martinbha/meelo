@@ -31,6 +31,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.base")
 os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
 
 import django
+from django.conf import settings
 
 django.setup()
 
@@ -77,6 +78,15 @@ def _correct(row: ParsedObservation, expected: ExpectedObservation) -> dict[str,
         "direction": direction == expected.direction,
         "suffix": expected.instrument_suffix in {None, row.instrument_suffix},
     }
+
+
+def _peak_memory_mb() -> int | None:
+    """The most this container used, shared model pages counted once."""
+
+    try:
+        return int(Path("/sys/fs/cgroup/memory.peak").read_text()) // 1024**2
+    except (OSError, ValueError):
+        return None
 
 
 def read_case(
@@ -209,7 +219,11 @@ def main() -> int:
     parser.add_argument("--only", default="", help="Run fixtures whose name contains this.")
     arguments = parser.parse_args()
 
-    limits = OcrResourceLimits(timeout_seconds=90)
+    limits = OcrResourceLimits(
+        timeout_seconds=settings.OCR_ENGINE_TIMEOUT_SECONDS,
+        max_threads=settings.OCR_ENGINE_MAX_THREADS,
+        memory_bytes=settings.OCR_ENGINE_MEMORY_LIMIT_MB * 1024 * 1024,
+    )
     paths = {
         json.loads(path.read_text(encoding="utf-8"))["name"]: path
         for path in arguments.fixtures.glob("*/*.json")
@@ -247,6 +261,7 @@ def main() -> int:
         print(f"{case.name}: {json.dumps(results[case.name])}", file=sys.stderr, flush=True)
     report = {
         "versions": versions,
+        "peak_memory_mb": _peak_memory_mb(),
         "seconds": seconds,
         "institutions": summarize(results),
         "cases": results,

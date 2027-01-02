@@ -15,7 +15,7 @@ docker run --rm --name "$container" \
     --network none \
     --read-only \
     --cpus 2 \
-    --memory 2g \
+    --memory 3g \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
     --env PADDLE_PDX_CACHE_HOME=/tmp/paddlex-cache \
     --env XDG_CACHE_HOME=/tmp \
