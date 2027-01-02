@@ -364,12 +364,12 @@ def test_posting_the_delete_form_deletes_and_posting_without_confirming_does_not
     client.force_login(owner)
     url = reverse("transaction-delete", kwargs={"pk": transaction.pk})
 
-    unconfirmed = client.post(url, {})
+    unconfirmed = client.post(url, {"password": PASSWORD})
     transaction.refresh_from_db()
     assert unconfirmed.status_code == 302
     assert transaction.status == CanonicalTransaction.Status.CONFIRMED
 
-    confirmed = client.post(url, {"confirm": "yes", "reason": "Wrong card."})
+    confirmed = client.post(url, {"confirm": "yes", "reason": "Wrong card.", "password": PASSWORD})
     transaction.refresh_from_db()
     assert confirmed.status_code == 302
     assert transaction.status == CanonicalTransaction.Status.VOIDED
@@ -423,7 +423,9 @@ def test_deleting_a_transfer_through_the_browser_releases_and_relinks_its_source
     client.force_login(owner)
     delete_url = reverse("transaction-delete", kwargs={"pk": transfer.pk})
     assert client.get(delete_url).status_code == 200
-    response = client.post(delete_url, {"confirm": "yes", "reason": "Corrected transfer."})
+    response = client.post(
+        delete_url, {"confirm": "yes", "reason": "Corrected transfer.", "password": PASSWORD}
+    )
 
     assert response.status_code == 302
     transfer.refresh_from_db()
@@ -617,3 +619,33 @@ def test_concurrent_delete_and_unlink_reverse_a_transfer_once_on_postgres(
     assert incoming.canonical_transaction_id is None
     assert outgoing.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
     assert incoming.review_status == ImportedObservation.ReviewStatus.UNREVIEWED
+
+
+def test_deletion_asks_for_the_password_again(owner: Any, account: Any) -> None:
+    transaction, _ = posted_transaction(owner, account)
+    client = Client()
+    client.force_login(owner)
+    url = reverse("transaction-delete", kwargs={"pk": transaction.pk})
+
+    for password in ("", "wrong"):
+        response = client.post(url, {"confirm": "yes", "password": password})
+        assert response.status_code == 400
+        assert "password" in response.context["form"].errors
+    transaction.refresh_from_db()
+    assert transaction.status == CanonicalTransaction.Status.CONFIRMED
+
+
+def test_repeated_wrong_passwords_lock_the_deletion_form(
+    owner: Any, account: Any, settings: Any
+) -> None:
+    settings.AXES_FAILURE_LIMIT = 2
+    transaction, _ = posted_transaction(owner, account)
+    client = Client()
+    client.force_login(owner)
+    url = reverse("transaction-delete", kwargs={"pk": transaction.pk})
+    for _ in range(3):
+        client.post(url, {"confirm": "yes", "password": "wrong"})
+
+    assert client.post(url, {"confirm": "yes", "password": PASSWORD}).status_code in {400, 403, 429}
+    transaction.refresh_from_db()
+    assert transaction.status == CanonicalTransaction.Status.CONFIRMED

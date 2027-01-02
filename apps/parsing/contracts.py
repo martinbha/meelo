@@ -45,6 +45,9 @@ class DocumentMetadata:
     height: int | None
     institution_hint: str | None = None
     manual_source_override: str | None = None
+    #: The screen type a reviewer stated. Unlike ``source_type``, which is a
+    #: hint for when the screen does not say, this outranks the screen's markers.
+    manual_source_type: str | None = None
     #: Upload moment and local time zone, used to date relative and partial
     #: rows. Parsers fall back to explicit dates only when these are absent.
     uploaded_at: datetime | None = None

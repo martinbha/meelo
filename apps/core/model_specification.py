@@ -310,6 +310,7 @@ CORE_MODELS: tuple[ModelSpecification, ...] = (
             "updated_at",
         ),
         additional={
+            "statement_id": "The card statement that listed this row (specification 17.2).",
             "import_key": "Deterministic document, OCR run, parser, and row identity backed by "
             "a database uniqueness constraint, so duplicate imports fail closed.",
             "ocr_run_id": "Which run produced this candidate, so a reprocessed document can "
@@ -421,7 +422,8 @@ CORE_MODELS: tuple[ModelSpecification, ...] = (
             "updated_at",
         ),
         additional={
-            "monthly_budget_encrypted": "Optional monthly category limit including currency."
+            "is_active": "Archiving: hides a category from new choices while history keeps it.",
+            "monthly_budget_encrypted": "Optional monthly category limit including currency.",
         },
     ),
     ModelSpecification(
@@ -496,6 +498,10 @@ SUPPORTING_MODELS: Mapping[str, str] = {
     "ledger.ChartOfAccounts": "The double-entry chart the ledger posts into (specification 7).",
     "ledger.LedgerAccount": "Ledger accounts and their normal balances (specification 7).",
     "categorization.CategoryRule": "User categorization rules (specification 18).",
+    "reconciliation.InstallmentPlan": "Installment purchases (specification 7.2, 17.2).",
+    "reconciliation.InstallmentPayment": "Card payments applied to an installment plan.",
+    "observations.CardStatement": "Card statement totals and due dates (specification 17.2).",
+    "processing.RetainedSource": "Encrypted originals kept for review (specification 9).",
     "reconciliation.NearDuplicateDocument": "Perceptually similar screenshots, kept apart from "
     "transaction matches (specification 16.2).",
     "reports.TransactionExport": "Generated exports and their expiry (specification 25.5).",

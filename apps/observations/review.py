@@ -29,12 +29,15 @@ from apps.categorization.normalization import (
 )
 from apps.core import metrics
 from apps.core.audit import record_audit_event
+from apps.core.blind_index import SearchKey
 from apps.core.errors import ConflictError, ForbiddenError, InvalidRequestError
+from apps.core.searchable import counterparty_index
 from apps.core.value_objects import Currency, InvalidCurrencyError, Money
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
 from apps.ledger.models import LedgerEntry
 from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
+from apps.processing.retention import complete_review
 from apps.transactions.idempotency import (
     OBSERVATION_SOURCE,
     save_once,
@@ -43,6 +46,7 @@ from apps.transactions.idempotency import (
 )
 from apps.transactions.models import CanonicalTransaction
 from apps.transactions.money import store_money
+from apps.transactions.services import category_metadata
 
 from .models import ImportedObservation
 from .overlap import possible_repeat
@@ -66,6 +70,9 @@ CORRECTABLE_FIELDS = frozenset(
         "installment_months",
     }
 )
+
+#: Longest plan tracked. A larger number on a screen is a misread.
+MAXIMUM_INSTALLMENT_MONTHS = 60
 
 #: Order corrections are applied in. Currency comes before the amount so an
 #: amount corrected in the same request is encoded in the corrected currency.
@@ -422,6 +429,21 @@ def _link_accepted(
     )
 
 
+def _start_installment_plan(
+    observation: ImportedObservation, canonical: CanonicalTransaction, *, user: Any
+) -> None:
+    """Track a credit-card purchase the screen said was split over months.
+
+    Imported here because reconciliation depends on this module.
+    """
+
+    from apps.reconciliation.installments import can_have_plan, create_plan
+
+    months = observation.installment_months or 1
+    if months > 1 and can_have_plan(canonical):
+        create_plan(canonical.pk, user=user, months=min(months, MAXIMUM_INSTALLMENT_MONTHS))
+
+
 def _acceptance_key(observation: ImportedObservation) -> str:
     """The idempotency key for this acceptance cycle.
 
@@ -457,6 +479,7 @@ def accept_observation(
     confirmed: bool = False,
     allow_repeat: bool = False,
     key_version: int = 1,
+    search_key: SearchKey | bytes | None = None,
 ) -> CanonicalTransaction:
     """Turn one reviewed observation into a canonical transaction.
 
@@ -544,19 +567,29 @@ def accept_observation(
     )
     if "category_guess" in (observation.corrected_fields or []):
         canonical.category_source = CategorySource.MANUAL_OVERRIDE
-    decision = classify(canonical, user=user)
-    canonical.category = decision.category
-    canonical.category_source = decision.source
     # Encrypted with the reviewer's own key, under this row's identity, before
     # anything is written. The observation already held these values encrypted;
     # copying them out in clear would undo that at the moment they became
     # history.
     store_money(canonical, "amount_encrypted", amount, data_key=data_key, key_version=key_version)
+    counterparty = _decrypt(observation, "counterparty_raw_encrypted", data_key=data_key)
     canonical.encrypt_fields(
-        {"merchant_encrypted": _decrypt(observation, "merchant_raw_encrypted", data_key=data_key)},
+        {
+            "merchant_encrypted": _decrypt(
+                observation, "merchant_raw_encrypted", data_key=data_key
+            ),
+            "counterparty_encrypted": counterparty,
+        },
         key=data_key,
         key_version=key_version,
     )
+    if search_key is not None:
+        canonical.counterparty_blind_index = counterparty_index(
+            counterparty, user_id=user.pk, key=search_key
+        )
+    decision = classify(canonical, user=user, data_key=data_key)
+    canonical.category = decision.category
+    canonical.category_source = decision.source
     try:
         # Constraint checks are left to the database: the idempotency key is
         # meant to collide when an attempt is repeated, and save_once resolves
@@ -577,7 +610,11 @@ def accept_observation(
             canonical, ledger_accounts, data_key=data_key, key_version=key_version
         )
 
+    if created:
+        _start_installment_plan(observation, canonical, user=user)
+
     _link_accepted(observation, canonical, user=user)
+    complete_review(observation.source_document_id, user=user)
 
     record_audit_event(
         user=user,
@@ -588,6 +625,7 @@ def accept_observation(
             # The winner's type, not this attempt's: they can differ, and the
             # log has to describe the transaction that actually exists.
             "transaction_type": canonical.transaction_type,
+            **category_metadata(canonical),
             "posted": created and ledger_accounts is not None,
             "converged": not created,
         },
@@ -617,6 +655,7 @@ def reject_observation(observation_id: Any, *, user: Any, reason: str = "") -> I
         # so free text can never smuggle values into the audit log.
         metadata={"reason_length": len(reason)},
     )
+    complete_review(observation.source_document_id, user=user)
     return observation
 
 
@@ -677,6 +716,8 @@ def merge_observations(
                 "source_document_ids": sorted({str(item.source_document_id) for item in merged}),
             },
         )
+        for document_id in {item.source_document_id for item in merged}:
+            complete_review(document_id, user=user)
     return winner
 
 

@@ -39,7 +39,7 @@
       <p><a href="{% url 'totp-disable' %}">Disable two-factor authentication</a></p>
       <form method="post" action="{% url 'recovery-codes-regenerate' %}">
         {% csrf_token %}
-        <button type="submit">Generate new recovery codes</button>
+        <button type="submit" class="btn btn-primary">Generate new recovery codes</button>
       </form>
     {% else %}
       <p>Off. <a href="{% url 'totp-enroll' %}">Set up an authenticator</a>.</p>
@@ -60,7 +60,7 @@
           {% if session.is_current %}<strong>(this one)</strong>{% endif %}
           {% if not session.is_current %}
             <form method="post" action="{% url 'session-revoke' session.id %}">
-              {% csrf_token %}<button type="submit">Revoke</button>
+              {% csrf_token %}<button type="submit" class="btn btn-primary">Revoke</button>
             </form>
           {% endif %}
         </li>
@@ -74,7 +74,7 @@
         session{{ overview.other_session_count|pluralize }}.
       </p>
       <form method="post" action="{% url 'sessions-revoke-others' %}">
-        {% csrf_token %}<button type="submit">Revoke all other sessions</button>
+        {% csrf_token %}<button type="submit" class="btn btn-primary">Revoke all other sessions</button>
       </form>
     {% endif %}
   </section>
@@ -88,7 +88,8 @@
       </p>
     {% endif %}
     {% if overview.recent_events %}
-      <table>
+      <div class="table-responsive">
+      <table class="table">
         <thead><tr><th>Event</th><th>Code</th><th>When</th></tr></thead>
         <tbody>
           {% for event in overview.recent_events %}
@@ -100,6 +101,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
       <p class="field-help">
         Events are shown by code. What each one recorded beyond that is in the
         audit log, which is not rendered anywhere.

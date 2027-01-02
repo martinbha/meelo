@@ -15,13 +15,13 @@
   </nav>
 
   <form method="get" class="report-filters" hx-boost="false">
-    <label>Year <input type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
-    <label>Month <input type="number" name="month" value="{{ month }}" min="1" max="12"></label>
-    <label>From <input type="date" name="start" ></label>
-    <label>To <input type="date" name="end" ></label>
-    <label>Currency <input type="text" name="currency" value="{{ currency }}" size="3"></label>
+    <label>Year <input class="form-control" type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
+    <label>Month <input class="form-control" type="number" name="month" value="{{ month }}" min="1" max="12"></label>
+    <label>From <input class="form-control" type="date" name="start" ></label>
+    <label>To <input class="form-control" type="date" name="end" ></label>
+    <label>Currency <input class="form-control" type="text" name="currency" value="{{ currency }}" size="3"></label>
     <label>Account
-      <select name="account">
+      <select class="form-select" name="account">
         <option value="">All accounts</option>
         {% for item in account_options %}
           <option value="{{ item.id }}"
@@ -30,7 +30,7 @@
       </select>
     </label>
     <label>Card
-      <select name="instrument">
+      <select class="form-select" name="instrument">
         <option value="">All cards</option>
         {% for item in instrument_options %}
           <option value="{{ item.id }}"
@@ -38,11 +38,12 @@
         {% endfor %}
       </select>
     </label>
-    <button type="submit">Show</button>
+    <button type="submit" class="btn btn-primary">Show</button>
   </form>
 
   {% if report.lines %}
-    <table class="queue-table">
+    <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">
         Activity by {{ grouping }}. Card payments are shown apart from spending
         because the purchases they settle were already counted.
@@ -89,6 +90,7 @@
         </tr>
       </tfoot>
     </table>
+    </div>
 
     <p class="merge-help">
       Balance payments are listed separately and are not part of net spending:

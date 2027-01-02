@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from .contracts import OcrConfigurationError
+from .contracts import BoundingBox, OcrConfigurationError
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +31,23 @@ class PreprocessingSettings:
             left, top, right, bottom = self.crop
             if min(self.crop) < 0 or right <= left or bottom <= top:
                 raise ValueError("Preprocessing crop bounds are invalid.")
+
+    def to_source(self, box: BoundingBox) -> BoundingBox:
+        """Where a box found on the prepared image sits on the original.
+
+        Recognition reads an enlarged copy. A person reviews the original, and a
+        row has to be pointed at where it is on that.
+        """
+
+        if self.rotation:
+            raise OcrConfigurationError("Boxes on a rotated image cannot be mapped back.")
+        left, top = self.crop[:2] if self.crop else (0, 0)
+        return BoundingBox(
+            left + round(box.left / self.scale),
+            top + round(box.top / self.scale),
+            left + round(box.right / self.scale),
+            top + round(box.bottom / self.scale),
+        )
 
     def serializable(self) -> dict[str, object]:
         return asdict(self)

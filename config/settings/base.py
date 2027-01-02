@@ -14,7 +14,9 @@ ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
 OCR_VERIFY_TESSERACT_INSTALLATION = False
 OCR_ENGINE_TIMEOUT_SECONDS = 120.0
 OCR_ENGINE_MAX_THREADS = 2
-OCR_ENGINE_MEMORY_LIMIT_MB = 2048
+#: Matches the worker container in docker-compose.yml. Reading a phone screenshot
+#: peaks near 2.7 GB; below that the kernel swaps until the job times out.
+OCR_ENGINE_MEMORY_LIMIT_MB = 3072
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -52,6 +54,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "apps.core.middleware.RequestContextMiddleware",
+    "apps.core.htmx.HtmxMiddleware",
     "apps.core.middleware.ErrorHandlingMiddleware",
     # Outside the view layer, so the key is cleared even when a view raises.
     "apps.core.middleware.DataKeyScopeMiddleware",
@@ -87,6 +90,8 @@ TEMPLATES = [
         },
     },
 ]
+
+FORM_RENDERER = "apps.core.form_renderer.BootstrapRenderer"
 
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"

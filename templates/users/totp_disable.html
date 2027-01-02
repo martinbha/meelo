@@ -7,7 +7,7 @@
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Disable two-factor authentication</button>
+    <button type="submit" class="btn btn-primary">Disable two-factor authentication</button>
   </form>
 </section>
 {% endblock %}

@@ -1,0 +1,32 @@
+{% extends base_template %}
+{% block title %}Installments · Finance workspace{% endblock %}
+
+{% block content %}
+  <section aria-labelledby="installments-heading">
+    <h1 id="installments-heading">Installments</h1>
+    <p class="field-help">Each purchase counts as spending once, on the day it was made.</p>
+    {% if rows %}
+      <div class="table-responsive">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">Purchase</th><th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Paid</th><th scope="col">Left</th><th scope="col">Status</th></tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <th scope="row"><a href="{% url 'installment-detail' row.state.plan.pk %}">{{ row.merchant|default:"Purchase" }}</a></th>
+                <td>{{ row.state.plan.purchase.occurred_at }}</td>
+                <td>{{ row.state.purchase.format }} · {{ row.state.plan.months }} months</td>
+                <td>{{ row.state.paid.format }}</td>
+                <td>{{ row.state.outstanding.format }}</td>
+                <td><span class="status-badge status-{% if row.state.is_open %}pending{% else %}confirmed{% endif %}">{{ row.state.label }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty-state">No installment purchases. Accepting a card row with an installment count adds one, or start one from a purchase's page.</p>
+    {% endif %}
+  </section>
+{% endblock %}

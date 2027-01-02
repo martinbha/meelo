@@ -9,7 +9,7 @@
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
       {{ form.as_p }}
-      <button type="submit">Queue screenshots</button>
+      <button type="submit" class="btn btn-primary">Queue screenshots</button>
     </form>
   </section>
 {% endblock %}

@@ -263,7 +263,37 @@ def store_decision(transaction: CanonicalTransaction, decision: CategoryDecision
 
 
 @db_transaction.atomic
-def categorize_transaction(*, transaction_id: Any, user: Any) -> CategoryDecision:
+def set_category_active(*, user: Any, category_id: Any, is_active: bool) -> Category:
+    """Archive a category, or bring it back.
+
+    Nothing is re-filed: transactions keep the category they were given. The
+    tree stays consistent instead — a visible child under an archived parent
+    could not be picked with its path intact, so each has to follow the other.
+    """
+
+    category = Category.objects.select_for_update().filter(user=user, pk=category_id).first()
+    if category is None:
+        raise InvalidRequestError("Category not found.")
+    if category.is_active == is_active:
+        return category
+    if not is_active and category.children.filter(is_active=True).exists():
+        raise ConflictError("Archive its subcategories first.")
+    if is_active and category.parent is not None and not category.parent.is_active:
+        raise ConflictError("Restore its parent category first.")
+    category.is_active = is_active
+    category.save(update_fields=("is_active", "updated_at"))
+    record_audit_event(
+        user=user,
+        event_type="category_restored" if is_active else "category_archived",
+        obj=category,
+    )
+    return category
+
+
+@db_transaction.atomic
+def categorize_transaction(
+    *, transaction_id: Any, user: Any, data_key: bytes | None = None
+) -> CategoryDecision:
     """Apply the priority engine to one transaction and record what decided it.
 
     Repeating the call is safe and cheap: a decision that matches what is
@@ -281,7 +311,7 @@ def categorize_transaction(*, transaction_id: Any, user: Any) -> CategoryDecisio
     if transaction.status == CanonicalTransaction.Status.CONFIRMED:
         raise ConflictError("Confirmed transactions require explicit category correction.")
 
-    decision = classify(transaction, user=user)
+    decision = classify(transaction, user=user, data_key=data_key)
     if not store_decision(transaction, decision):
         return decision
     if decision.is_categorized:
@@ -291,6 +321,7 @@ def categorize_transaction(*, transaction_id: Any, user: Any) -> CategoryDecisio
             obj=transaction,
             metadata={
                 "source": str(decision.source),
+                "category_id": str(transaction.category_id),
                 "source_id": str(decision.source_id) if decision.source_id else "",
             },
         )

@@ -17,7 +17,14 @@ from apps.parsing.institutions import build_institution_parsers
 from apps.parsing.registry import ParserRegistry, ParserSelection
 from apps.processing.models import SourceDocument
 
-from .contracts import BoundingBox, EngineMetadata, OcrConfiguration, OcrEngine, OcrError
+from .contracts import (
+    BoundingBox,
+    EngineMetadata,
+    OcrConfiguration,
+    OcrEngine,
+    OcrError,
+    OcrRunResult,
+)
 from .execution import ClassifiedOcrError, OcrResourceLimits, run_engine_bounded
 from .matching import MatchStatus, TokenCandidate, match_engine_tokens
 from .models import OcrRun, OcrToken
@@ -69,6 +76,18 @@ def _safe_engine_metadata(engine: OcrEngine) -> EngineMetadata:
         return EngineMetadata(engine.engine_name, "unavailable")
 
 
+def on_source_image(result: OcrRunResult, settings: PreprocessingSettings) -> OcrRunResult:
+    """The same reading, with every box placed on the image the person uploaded."""
+
+    return replace(
+        result,
+        tokens=tuple(
+            replace(token, bounding_box=settings.to_source(token.bounding_box))
+            for token in result.tokens
+        ),
+    )
+
+
 def _run_candidates(run: OcrRun, data_key: bytes) -> tuple[TokenCandidate, ...]:
     return tuple(
         TokenCandidate(
@@ -83,9 +102,20 @@ def _run_candidates(run: OcrRun, data_key: bytes) -> tuple[TokenCandidate, ...]:
 
 
 def tokens_for_parsing(runs: Sequence[OcrRun], *, data_key: bytes) -> tuple[NormalizedToken, ...]:
-    if not runs:
+    return merge_engine_tokens([_run_candidates(run, data_key) for run in runs])
+
+
+def merge_engine_tokens(
+    candidates: Sequence[tuple[TokenCandidate, ...]],
+) -> tuple[NormalizedToken, ...]:
+    """Combine what each engine read into one list, in reading order.
+
+    Separate from the stored runs so the image-backed release gate checks this
+    code and not a copy of it.
+    """
+
+    if not candidates:
         return ()
-    candidates = [_run_candidates(run, data_key) for run in runs]
     grouped: list[tuple[str, float, BoundingBox, tuple[str, ...]]] = []
     if len(candidates) == 1:
         grouped.extend(
@@ -164,7 +194,8 @@ def import_document_observations(
             for observation in selection.observations
         )
         selection = replace(selection, observations=observations)
-    if not selection.observations:
+    # A statement that shows only what is owed has no rows, and is still read.
+    if not selection.observations and selection.statement is None:
         metrics.record(
             metrics.PARSER_FAILED,
             parser=selection.metadata.name,
@@ -225,6 +256,7 @@ def parse_ocr_runs(
         height=document.image_height,
         institution_hint=override,
         manual_source_override=override,
+        manual_source_type=document.source_type_override or None,
         # The upload moment and the user's time zone date every relative and
         # partial row on the screen.
         statement_month=document.statement_month,
@@ -291,6 +323,7 @@ def orchestrate_document_ocr(
                     timeout_seconds=engine_timeout_seconds,
                     limits=resource_limits,
                 )
+                result = on_source_image(result, preprocessing_settings)
             except ClassifiedOcrError as exc:
                 failures.append(exc)
                 metadata = _safe_engine_metadata(plan.engine)

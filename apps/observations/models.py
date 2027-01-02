@@ -29,6 +29,55 @@ from apps.processing.models import SourceDocument
 from apps.transactions.models import CanonicalTransaction
 
 
+class CardStatement(EncryptedFieldsMixin, models.Model):
+    """What one card statement says is owed, apart from the purchases it lists.
+
+    A total is not a transaction: counting it beside its own purchases would
+    report the same money twice. It is kept here, and the rows the statement
+    lists point back to it.
+    """
+
+    encrypted_fields = ("total_encrypted",)
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="card_statements"
+    )
+    source_document = models.OneToOneField(
+        SourceDocument, on_delete=models.CASCADE, related_name="card_statement"
+    )
+    #: The card the statement's own suffix names, when exactly one matches.
+    payment_instrument = models.ForeignKey(
+        PaymentInstrument,
+        on_delete=models.SET_NULL,
+        related_name="statements",
+        blank=True,
+        null=True,
+    )
+    period_start = models.DateField()
+    period_end = models.DateField()
+    due_date = models.DateField()
+    currency = models.CharField(max_length=3)
+    total_encrypted = models.TextField()
+    #: Which parser read it, so a better version can be told apart.
+    parser_name = models.CharField(max_length=64)
+    parser_version = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-due_date", "-created_at")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(period_end__gte=models.F("period_start")),
+                name="card_statement_period_ordered",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.parser_name} statement due {self.due_date}"
+
+
 class ImportedObservation(EncryptedFieldsMixin, models.Model):
     """One parsed row awaiting review."""
 
@@ -178,6 +227,14 @@ class ImportedObservation(EncryptedFieldsMixin, models.Model):
         CanonicalTransaction,
         on_delete=models.SET_NULL,
         related_name="observations",
+        blank=True,
+        null=True,
+    )
+    #: The card statement that listed this row, if one did.
+    statement = models.ForeignKey(
+        CardStatement,
+        on_delete=models.SET_NULL,
+        related_name="lines",
         blank=True,
         null=True,
     )

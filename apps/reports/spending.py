@@ -204,3 +204,32 @@ def monthly_spending(
     with metrics.timed(metrics.DATABASE_REPORT, status="monthly"):
         totals = accumulate(reportable_transactions(user, start=start, end=end), data_key=data_key)
     return MonthlySpending(year=year, month=month, start=start, end=end, by_currency=totals)
+
+
+def monthly_trend(
+    user: Any, *, year: int, month: int, months: int, currency: str, data_key: bytes | None = None
+) -> tuple[tuple[date, SpendingTotals], ...]:
+    """The months up to and including this one, oldest first.
+
+    One query, then the same :func:`accumulate` the monthly report uses, so a
+    month here can never disagree with that month's own page. A month with no
+    transactions is a zero, not a gap.
+    """
+
+    index = year * 12 + month - 1
+    firsts = [
+        date(value // 12, value % 12 + 1, 1) for value in range(index - months + 1, index + 1)
+    ]
+    rows: dict[date, list[CanonicalTransaction]] = {first: [] for first in firsts}
+    with metrics.timed(metrics.DATABASE_REPORT, status="trend"):
+        for transaction in reportable_transactions(
+            user, start=firsts[0], end=month_bounds(year, month)[1]
+        ).filter(currency=currency):
+            rows[transaction.occurred_at.replace(day=1)].append(transaction)
+        return tuple(
+            (
+                first,
+                accumulate(items, data_key=data_key).get(currency, SpendingTotals(currency)),
+            )
+            for first, items in rows.items()
+        )

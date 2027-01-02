@@ -2,15 +2,19 @@ from __future__ import annotations
 
 from django.utils import timezone
 
-from apps.core.key_scope import worker_data_key_scope
+from apps.core.key_scope import require_data_key, worker_data_key_scope
 from apps.ocr.pipeline import OcrPipelineError, execute_document_ocr
 
-from .cleanup import cleanup_document_storage
 from .models import ProcessingJob, SourceDocument
 from .retry import is_retryable_error
 from .services import JobHandler, NonRetryableJobError, RetryableJobError, register_handler
+from .sources import (
+    SourceUnavailableError,
+    decrypted_source,
+    discard_source,
+    encrypt_leftover_file,
+)
 from .state import transition_document
-from .storage import safe_document_path
 from .validation import UploadValidationError, decode_stored_image
 
 
@@ -42,22 +46,10 @@ def process_document_job(job: ProcessingJob) -> None:
         _process_document(job, document)
 
 
-def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
-    retrying = False
-    try:
-        if document.processing_status != SourceDocument.Status.VALIDATING:
-            transition_document(document.pk, user=job.user, status=SourceDocument.Status.VALIDATING)
-        try:
-            path = safe_document_path(document.pk, document.temporary_path)
-        except ValueError as exc:
-            raise DocumentPipelineError(
-                "The temporary screenshot path is invalid.", code="TEMP_PATH_INVALID"
-            ) from exc
-        if not path.is_file():
-            raise DocumentPipelineError(
-                "The temporary screenshot is missing.", code="TEMP_FILE_MISSING"
-            )
+def _recognise(job: ProcessingJob, document: SourceDocument, *, data_key: bytes) -> None:
+    """Read one decrypted copy of the original, which is gone when this returns."""
 
+    with decrypted_source(document, data_key=data_key) as path:
         transition_document(document.pk, user=job.user, status=SourceDocument.Status.PREPROCESSING)
         try:
             decode_stored_image(path)
@@ -69,11 +61,34 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
         except OcrPipelineError as exc:
             error_type = DocumentPipelineError if exc.retryable else NonRetryableJobError
             raise error_type(str(exc), code=exc.code) from exc
+
+
+def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
+    failed = retrying = False
+    try:
+        if document.processing_status != SourceDocument.Status.VALIDATING:
+            transition_document(document.pk, user=job.user, status=SourceDocument.Status.VALIDATING)
+        data_key = require_data_key(user=job.user)
+        try:
+            encrypt_leftover_file(
+                document, data_key=data_key, key_version=job.user.encryption_key_version
+            )
+        except ValueError as exc:
+            raise DocumentPipelineError(
+                "The temporary screenshot path is invalid.", code="TEMP_PATH_INVALID"
+            ) from exc
+        try:
+            _recognise(job, document, data_key=data_key)
+        except SourceUnavailableError as exc:
+            raise DocumentPipelineError(
+                "The original screenshot is missing.", code="TEMP_FILE_MISSING"
+            ) from exc
         transition_document(document.pk, user=job.user, status=SourceDocument.Status.PARSING)
         transition_document(
             document.pk, user=job.user, status=SourceDocument.Status.READY_FOR_REVIEW
         )
     except (DocumentPipelineError, NonRetryableJobError) as exc:
+        failed = True
         retrying = is_retryable_error(exc.code) and job.attempt_count < job.max_attempts
         current = SourceDocument.objects.get(pk=document.pk)
         if current.processing_status == SourceDocument.Status.DELETED:
@@ -88,6 +103,7 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
             )
         raise
     except Exception as exc:
+        failed = True
         current = SourceDocument.objects.get(pk=document.pk)
         if current.processing_status == SourceDocument.Status.DELETED:
             return
@@ -101,16 +117,15 @@ def _process_document(job: ProcessingJob, document: SourceDocument) -> None:
             )
         raise
     finally:
-        now = timezone.now()
-        expired = document.retention_deadline and document.retention_deadline <= now
-        if (
-            not retrying
-            and (document.retention_policy == SourceDocument.RetentionPolicy.IMMEDIATE or expired)
-            and cleanup_document_storage(document.pk, document.temporary_path)
-        ):
-            SourceDocument.objects.filter(pk=document.pk, original_deleted_at=None).update(
-                original_deleted_at=now
-            )
+        # A readable document keeps its original until it is reviewed. One that
+        # failed for good has no review to wait for, so the default policy lets
+        # it go; a retention period the person chose still holds.
+        expired = document.retention_deadline and document.retention_deadline <= timezone.now()
+        abandoned = failed and (
+            document.retention_policy == SourceDocument.RetentionPolicy.IMMEDIATE
+        )
+        if not retrying and (abandoned or expired):
+            discard_source(document)
 
 
 # Keep a named handler type available to integration checks that inspect the registry.

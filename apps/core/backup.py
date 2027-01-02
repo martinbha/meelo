@@ -215,7 +215,8 @@ def create_backup(
         _add_bytes(archive, DATABASE_NAME, rows.getvalue().encode())
         for path in documents:
             relative = path.relative_to(document_root) if document_root else path.name
-            # Screenshots are already encrypted at rest; they travel as they are.
+            # Originals are encrypted database rows and already included above.
+            # These are leftover working files, sealed with the rest of the archive.
             archive.add(path, arcname=f"{DOCUMENTS_PREFIX}{relative}")
 
     assert_master_key_separate(payload.getvalue(), master_key=master_key)

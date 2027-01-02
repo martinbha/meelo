@@ -27,8 +27,9 @@ from apps.parsing.contracts import (
 )
 from apps.parsing.registry import ParserSelection
 from apps.processing.models import ProcessingJob, SourceDocument
+from apps.processing.sources import SourceUnavailableError
 from apps.transactions.models import CanonicalTransaction
-from tests.factories import make_account, make_document, make_ocr_run, make_user
+from tests.factories import make_account, make_document, make_ocr_run, make_user, retain_original
 
 pytestmark = pytest.mark.django_db
 
@@ -74,6 +75,8 @@ def ready_document(user: Any, **overrides: Any) -> SourceDocument:
     document = make_document(
         user, processing_status=SourceDocument.Status.READY_FOR_REVIEW, **overrides
     )
+    if document.original_deleted_at is None:
+        retain_original(document)
     return document
 
 
@@ -197,6 +200,7 @@ def test_reprocessing_does_not_stack_duplicate_jobs(owner: Any) -> None:
 
 def test_a_confirmed_document_can_still_be_reprocessed(owner: Any) -> None:
     document = make_document(owner, processing_status=SourceDocument.Status.CONFIRMED)
+    retain_original(document)
 
     result = request_reprocess(document.pk, user=owner)
 
@@ -206,7 +210,7 @@ def test_a_confirmed_document_can_still_be_reprocessed(owner: Any) -> None:
 
 
 def test_reprocessing_never_deletes_confirmed_transactions(owner: Any) -> None:
-    document = ready_document(owner)
+    document = ready_document(owner, retention_policy="seven_days")
     run = make_ocr_run(owner, document)
     row = import_for(owner, document, run)[0]
     canonical = accept_observation(
@@ -249,6 +253,7 @@ def test_a_failed_document_returns_to_a_reviewable_state(owner: Any) -> None:
     document = make_document(
         owner, processing_status=SourceDocument.Status.FAILED, error_code="OCR_TIMEOUT"
     )
+    retain_original(document)
 
     result = request_reprocess(document.pk, user=owner)
 
@@ -263,7 +268,7 @@ def test_a_failed_document_returns_to_a_reviewable_state(owner: Any) -> None:
 def test_a_document_whose_image_was_deleted_cannot_be_reprocessed(owner: Any) -> None:
     document = ready_document(owner, original_deleted_at=timezone.now())
 
-    with pytest.raises(ReprocessError, match="deleted"):
+    with pytest.raises(SourceUnavailableError, match="no longer stored"):
         request_reprocess(document.pk, user=owner)
 
 

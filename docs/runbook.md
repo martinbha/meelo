@@ -70,11 +70,27 @@ See [database.md](database.md#roles) for exactly what each one may do.
 
 ### 3. The master key
 
+Make a private directory for it. The containers run as uid 10001 and both write
+and read the key, so it has to belong to that user:
+
 ```bash
-docker compose run --rm web python manage.py master_key generate --path /srv/finance/master.key
+sudo install -d -o 10001 -g 10001 -m 0700 /srv/finance
 ```
 
-It writes the file with mode 0600 and refuses if something is already there —
+In `.env`, point both settings at it. The file name is fixed:
+
+```
+FIELD_ENCRYPTION_MASTER_KEY_DIR=/srv/finance
+FIELD_ENCRYPTION_MASTER_KEY_SOURCE=/srv/finance/field-encryption-master-key
+```
+
+Then write the key:
+
+```bash
+docker compose run --rm --build init-key
+```
+
+This is the one service that starts without a key. It writes the file with mode 0600 and refuses if something is already there —
 overwriting a master key does not replace it, it makes every encrypted value in
 the database permanently unreadable, and the rows survive to look fine. There is
 no flag to make it not refuse. The key is never printed.
@@ -85,13 +101,6 @@ per-user key that is itself wrapped by this one. There is no recovery path, no
 escrow, and no support address. Losing this file means the database is
 ciphertext forever — which is the property that makes the encryption worth
 having, and the reason it will not make an exception for you.
-
-The containers run as uid 10001 and read this file directly, so it has to belong
-to that user as well as being private:
-
-```bash
-sudo chown 10001:10001 /srv/finance/master.key
-```
 
 Store it in a password manager or on offline media. Do not store it in the same
 backup as the database: an archive containing both the lock and its key is a
@@ -166,6 +175,10 @@ Every reading should be zero or near it, and `database_latency_ms` should be a
 small number. A non-zero `cleanup_failures` on a fresh install means the shared
 temporary volume is not mounted in both `web` and `worker`.
 
+`docker compose --profile processing ps` should show every service as healthy.
+The worker's check fails when it stops taking jobs, even if the database is
+reachable.
+
 Then sign in over HTTPS and upload one screenshot. If it reaches the review
 queue, the whole pipeline works: upload validation, the job table, the worker
 loop, OCR, parser selection, and encryption at rest.
@@ -181,14 +194,15 @@ loop, OCR, parser selection, and encryption at rest.
 2. In Uploads, choose images from the same billing month. The default proxy
    accepts 20 MB per request including form overhead. Use smaller batches if
    necessary. Set the billing month for older screenshots showing partial dates.
-   Choose a retention period to keep originals available for review and retries.
-   The default deletes originals after processing. The shared temporary volume
-   can also lose images on shutdown.
+   Originals are stored encrypted. The default keeps one until every row is
+   reviewed, for at most 30 days. Choose 1, 7 or 30 days to keep it that long
+   instead. If an original is gone, upload the same file again to restore it.
 3. In Review, check dates, card, merchant, type and amount before accepting.
    Reject repeats from overlapping images. Confirm a flagged repeat only when
    the same merchant really charged the same amount again. Different spellings,
    dates or missing card information can prevent a match. A statement summary
-   alone cannot provide a merchant breakdown. Include the itemized pages.
+   alone cannot provide a merchant breakdown. Include the itemized pages. Its
+   total and due date are kept under Cards, Card statements.
 4. In Transactions, use Categorize to save an exact merchant rule. Use
    Categories to edit a monthly budget. Reports shows net spending by purchase
    date, including accepted drafts. Open a category to inspect its transactions.
@@ -197,9 +211,12 @@ loop, OCR, parser selection, and encryption at rest.
 
 Subscription suggestions require one matching charge on the same account and
 card in each of three months within four days of the same day of month.
-Installment estimates assume the imported amount is the entire purchase and
-the first payment falls in the purchase month. They exclude fees and interest.
-Check them against the card issuer before relying on them.
+
+Accepting a credit-card purchase that shows an installment count starts a plan
+under Cards, Installments. Apply each recorded card payment to it there. Applying
+everything that is left records an early payoff, and cancelling records the unpaid
+part as a refund. Either action confirms the purchase and posts it to the ledger.
+Expected amounts are equal parts without interest. Check them with the issuer.
 
 ## OCR models
 
@@ -250,7 +267,7 @@ sudo systemctl enable --now finance-ocr-exports.timer finance-ocr-audit.timer fi
 The scheduled names map to the specification's maintenance operations:
 `process_document_jobs --once` is the fallback for `process_queued_documents`
 and dispatches `process_document`; `cleanup_document_files` removes stale
-temporary directories; `expire_document_retention` deletes expired documents;
+temporary directories; `expire_document_retention` deletes expired original screenshots;
 and `rotate_encryption_keys --verify-only` checks key health. The actual key
 rotation remains manual because the web and worker must be stopped first. The
 reconciliation timer assumes the batch `generate_reconciliation_candidates`
@@ -332,14 +349,14 @@ Create the encrypted key backup from a host that can read the 0600 key file:
 
 ```bash
 export MEELO_KEY_BACKUP_PASSPHRASE='...'
-./scripts/backup_master_key.sh /srv/finance/master.key /secure-key-backups/meelo-master-key.backup
+./scripts/backup_master_key.sh /srv/finance/field-encryption-master-key /secure-key-backups/meelo-master-key.backup
 ```
 
 The key-backup format is independent of Django, so it can restore a missing
 master key before the application starts:
 
 ```bash
-./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/master.key
+./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/field-encryption-master-key
 ```
 
 ### The restore walkthrough
@@ -365,7 +382,7 @@ archive, which does not contain it.
 
 ```bash
 MEELO_KEY_BACKUP_PASSPHRASE=... \
-./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/master.key
+./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/field-encryption-master-key
 ```
 
 **3. Create the schema, then load the data.**
@@ -488,7 +505,7 @@ Each of these was considered and left out, with a reason:
 - **Currency conversion.** Storing a converted amount means storing a rate and a
   date, and getting it subtly wrong forever. Currencies stay apart.
 - **General cash flow forecasts and savings goals.** Only category limits and
-  installment estimates are available.
+  expected installments are available.
 - **Mobile apps and a public API.** The web interface works on a phone.
 - **A hosted version.** The threat model assumes you own the machine.
 

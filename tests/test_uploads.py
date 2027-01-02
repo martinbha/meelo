@@ -18,6 +18,12 @@ from PIL import Image
 from apps.core.errors import InvalidRequestError
 from apps.processing.forms import ScreenshotUploadForm
 from apps.processing.models import ProcessingJob, SourceDocument
+from apps.processing.sources import (
+    decrypted_source,
+    discard_source,
+    read_source,
+    source_available,
+)
 from apps.processing.storage import document_directory, safe_document_path
 from apps.processing.upload_services import DuplicateUploadError, create_uploaded_document
 from apps.processing.validation import ImageDimensionsTooLargeError, decode_stored_image
@@ -68,9 +74,9 @@ def test_upload_creates_document_and_queued_job(user: Any) -> None:
 
     assert document.processing_status == SourceDocument.Status.QUEUED
     assert document.file_size > 0
-    assert document.temporary_path.endswith("/original.png")
-    assert os.stat(document_directory(document.pk)).st_mode & 0o777 == 0o700
-    assert os.stat(document.temporary_path).st_mode & 0o777 == 0o600
+    assert document.temporary_path == ""
+    assert not document_directory(document.pk).exists()
+    assert read_source(document, data_key=None) == screenshot().read()
     assert ProcessingJob.objects.get(document_id=document.pk).task_name == "process_document"
     assert user.audit_events.filter(event_type="screenshot_uploaded").exists()
 
@@ -238,15 +244,21 @@ def test_filename_traversal_cannot_change_private_storage_location(user: Any) ->
         uploaded_file=screenshot(name="../../outside.png"),
     )
 
-    stored_path = Path(document.temporary_path)
-    assert stored_path.name == "original.png"
-    assert stored_path.parent.name == str(document.pk)
-    assert stored_path.parent.parent == Path("/tmp/finance-ocr-tests").resolve()
+    with decrypted_source(document, data_key=None) as path:
+        assert path.name == "original.png"
+        assert path.parent.parent == document_directory(document.pk)
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert path.parent.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.django_db
 def test_cleanup_failure_is_recorded_as_a_safe_code(user: Any, monkeypatch: Any) -> None:
     document = create_uploaded_document(user=user, uploaded_file=screenshot())
+    leftover = document_directory(document.pk) / "original.png"
+    leftover.parent.mkdir()
+    leftover.write_bytes(b"left by an older version")
+    document.temporary_path = str(leftover)
+    document.save(update_fields=["temporary_path"])
 
     def fail_cleanup(path: Any, *args: Any, **kwargs: Any) -> None:
         raise OSError("permission denied")
@@ -264,14 +276,15 @@ def test_cleanup_failure_is_recorded_as_a_safe_code(user: Any, monkeypatch: Any)
 def test_storage_rejects_traversal_and_symlink_paths(user: Any) -> None:
     document = create_uploaded_document(user=user, uploaded_file=screenshot())
     with pytest.raises(ValueError, match="outside"):
-        safe_document_path(document.pk, Path(document.temporary_path).parent / "../escape")
+        safe_document_path(document.pk, document_directory(document.pk) / "../escape")
 
 
 @pytest.mark.django_db
 def test_private_worker_decode_uses_validated_dimensions_before_opencv(user: Any) -> None:
     document = create_uploaded_document(user=user, uploaded_file=screenshot(size=(3, 2)))
 
-    decoded = decode_stored_image(Path(document.temporary_path))
+    with decrypted_source(document, data_key=None) as path:
+        decoded = decode_stored_image(path)
 
     assert decoded.shape[:2] == (2, 3)
 
@@ -314,7 +327,7 @@ def test_a_lost_screenshot_can_be_uploaded_again(user: Any, status: str) -> None
 
     first = create_uploaded_document(user=user, uploaded_file=screenshot())
     ProcessingJob.objects.update(status=ProcessingJob.Status.FAILED)
-    shutil.rmtree(document_directory(first.pk))
+    discard_source(first)
     SourceDocument.objects.filter(pk=first.pk).update(
         processing_status=status,
         error_code="OCR_PARSE_HANDOFF_FAILED",
@@ -328,7 +341,7 @@ def test_a_lost_screenshot_can_be_uploaded_again(user: Any, status: str) -> None
     assert again.processing_status == SourceDocument.Status.QUEUED
     assert again.original_deleted_at is None
     assert again.error_code == ""
-    assert Path(again.temporary_path).is_file()
+    assert source_available(again)
     assert ProcessingJob.objects.filter(status=ProcessingJob.Status.QUEUED).count() == 1
 
 

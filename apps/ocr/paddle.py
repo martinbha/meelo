@@ -10,6 +10,8 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+from PIL import Image
+
 from .contracts import (
     BoundingBox,
     EngineMetadata,
@@ -28,11 +30,36 @@ MODEL_ROOT_ENV = "PADDLE_OCR_MODEL_ROOT"
 # Server detector's upstream `min` default can turn a short-side screenshot
 # into an enormous image (for example, 900x240 becomes 2760x736). Cap the
 # longest detector side instead; a 1080x1920 source doubled by preprocessing
-# is bounded to 450x800. The offline release smoke exercises both geometries
-# under the 2 GiB budget; the image-backed parser gate measures field accuracy.
+# is bounded to 450x800.
 DEFAULT_TEXT_DET_LIMIT_SIDE_LEN = 800
 DEFAULT_TEXT_DET_LIMIT_TYPE = "max"
+#: Most pixels the detector may be given. Its memory follows the area, not the
+#: longest side: 450x800 takes about 2 GB, and 800x800 would take nearly twice
+#: that. Squarer images are reduced further, to stay inside the worker's limit.
+MAXIMUM_DETECTION_PIXELS = 450 * 800
 DEFAULT_OCR_CPU_THREADS = 2
+
+
+def detection_side(width: int, height: int, configured: int) -> int:
+    """The longest side to detect at, so that the area stays within its limit."""
+
+    longest, shortest = max(width, height), max(min(width, height), 1)
+    return min(configured, int((MAXIMUM_DETECTION_PIXELS * longest / shortest) ** 0.5))
+
+
+def _detection_override(image_path: Path, options: Mapping[str, Any]) -> dict[str, int]:
+    """What to change for this one image. Empty for an ordinary phone screenshot."""
+
+    if options["text_det_limit_type"] != "max":
+        return {}
+    configured = int(options["text_det_limit_side_len"])
+    try:
+        with Image.open(image_path) as image:
+            side = detection_side(image.width, image.height, configured)
+    except OSError:
+        # Unreadable here is unreadable to the engine too, which reports it.
+        return {}
+    return {"text_det_limit_side_len": side} if side < configured else {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,7 +303,7 @@ class PaddleOcrEngine(OcrEngine):
         try:
             predict = getattr(engine, "predict", None)
             output = (
-                predict(str(image_path))
+                predict(str(image_path), **_detection_override(image_path, options))
                 if callable(predict)
                 else engine.ocr(str(image_path), cls=False)
             )

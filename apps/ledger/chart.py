@@ -74,6 +74,11 @@ FINANCIAL_ACCOUNT_LEDGER_TYPES: dict[str, str] = {
 OPENING_BALANCE_EQUITY_BLIND_INDEX = "system-opening-balances"
 OPENING_BALANCE_EQUITY_NAME = "Opening balances"
 
+#: Where the other half of a purchase goes. One account: what the money was
+#: spent *on* is the transaction's category, and reports read it from there.
+SPENDING_BLIND_INDEX = "system-spending"
+SPENDING_NAME = "Spending"
+
 _CODE_SUFFIX = re.compile(r"^\d+$")
 
 
@@ -161,6 +166,22 @@ def ensure_opening_balance_equity(
         account_type=LedgerAccount.AccountType.EQUITY,
         name=OPENING_BALANCE_EQUITY_NAME,
         name_blind_index=OPENING_BALANCE_EQUITY_BLIND_INDEX,
+        is_system=True,
+        data_key=data_key,
+        key_version=key_version,
+    )
+
+
+def ensure_spending_account(
+    user: Any, *, data_key: bytes | None = None, key_version: int = 1
+) -> LedgerAccount:
+    """The expense account purchases are posted against, created if absent."""
+
+    return _get_or_create_account(
+        user=user,
+        account_type=LedgerAccount.AccountType.EXPENSE,
+        name=SPENDING_NAME,
+        name_blind_index=SPENDING_BLIND_INDEX,
         is_system=True,
         data_key=data_key,
         key_version=key_version,

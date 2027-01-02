@@ -13,7 +13,7 @@
   <form method="post" action="{% url 'match-link' %}" hx-boost="false">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Link the rows</button>
+    <button type="submit" class="btn btn-primary">Link the rows</button>
     <a href="{% url 'match-queue' %}" class="secondary">Cancel</a>
   </form>
 </section>

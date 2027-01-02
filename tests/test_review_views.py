@@ -20,8 +20,7 @@ from apps.parsing.contracts import (
 )
 from apps.parsing.registry import ParserSelection
 from apps.processing.models import SourceDocument
-from apps.processing.storage import document_directory
-from tests.factories import make_account, make_document, make_ocr_run, make_user
+from tests.factories import make_account, make_document, make_ocr_run, make_user, retain_original
 
 pytestmark = pytest.mark.django_db
 
@@ -95,12 +94,10 @@ def seed(user: Any, master_key: bytes, *observations: ParsedObservation) -> Any:
     return document, rows
 
 
-def store_image(document: SourceDocument) -> Path:
-    directory = document_directory(document.pk)
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / "original.png"
-    path.write_bytes(PNG)
-    return path
+def store_image(document: SourceDocument, master_key: bytes) -> None:
+    owner = document.user
+    key = get_user_data_key(user=owner, actor=owner, master_key=master_key)
+    retain_original(document, PNG, data_key=key)
 
 
 def test_the_queue_lists_open_rows_for_its_owner(
@@ -130,7 +127,7 @@ def test_the_review_page_shows_rows_and_their_regions(
     owner: Any, master_key: bytes, client_for: Client
 ) -> None:
     document, _ = seed(owner, master_key, parsed())
-    store_image(document)
+    store_image(document, master_key)
 
     response = client_for.get(reverse("observation-review", kwargs={"pk": document.pk}))
 
@@ -138,7 +135,18 @@ def test_the_review_page_shows_rows_and_their_regions(
     rows = response.context["rows"]
     assert len(rows) == 1
     # Every extracted field can be located on the screenshot.
-    assert rows[0]["region"] == {"left": 0, "top": 10, "right": 300, "bottom": 40}
+    assert rows[0]["region"] == {
+        "left": 0,
+        "top": 10,
+        "right": 300,
+        "bottom": 40,
+        "width": 300,
+        "height": 30,
+    }
+    body = response.content.decode()
+    assert '<rect class="ocr-region' in body
+    # The production policy blocks inline styles, so none may carry the layout.
+    assert "style=" not in body
     assert rows[0]["values"].merchant == "스타벅스"
     assert response.context["has_image"] is True
 
@@ -161,11 +169,12 @@ def test_the_original_image_is_served_only_to_its_owner(
     owner: Any, master_key: bytes, client_for: Client
 ) -> None:
     document, _ = seed(owner, master_key, parsed())
-    store_image(document)
+    store_image(document, master_key)
 
     allowed = client_for.get(reverse("document-image", kwargs={"pk": document.pk}))
     assert allowed.status_code == 200
     assert allowed["Content-Type"] == "image/png"
+    assert allowed.content == PNG
     assert allowed["Cache-Control"] == "private, no-store"
 
     intruder = make_user(email="image-intruder@example.com", password=PASSWORD)
@@ -177,7 +186,7 @@ def test_the_original_image_is_served_only_to_its_owner(
 
 def test_the_original_image_requires_a_session(owner: Any, master_key: bytes) -> None:
     document, _ = seed(owner, master_key, parsed())
-    store_image(document)
+    store_image(document, master_key)
 
     response = Client().get(reverse("document-image", kwargs={"pk": document.pk}))
 
@@ -258,6 +267,7 @@ def test_reprocessing_can_be_requested_from_the_review_page(
     owner: Any, master_key: bytes, client_for: Client
 ) -> None:
     document, _ = seed(owner, master_key, parsed())
+    store_image(document, master_key)
 
     client_for.post(reverse("document-reprocess", kwargs={"pk": document.pk}), follow=True)
 

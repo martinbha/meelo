@@ -45,8 +45,17 @@ class AuditEvent(models.Model):
         RECONCILIATION_MATCH_UNLINKED = "reconciliation_match_unlinked", "Match unlinked"
         DUPLICATE_MERGED = "duplicate_merged", "Duplicate merged"
         INTERNAL_TRANSFER_CONFIRMED = "internal_transfer_confirmed", "Internal transfer confirmed"
+        INSTALLMENT_PLAN_CREATED = "installment_plan_created", "Installment plan created"
+        INSTALLMENT_PAYMENT_LINKED = "installment_payment_linked", "Installment payment linked"
+        INSTALLMENT_PAYMENT_UNLINKED = (
+            "installment_payment_unlinked",
+            "Installment payment unlinked",
+        )
+        INSTALLMENT_PLAN_CANCELLED = "installment_plan_cancelled", "Installment plan cancelled"
         REFUND_MATCHED = "refund_matched", "Refund matched to a purchase"
         CATEGORY_CHANGED = "category_changed", "Category changed"
+        CATEGORY_ARCHIVED = "category_archived", "Category archived"
+        CATEGORY_RESTORED = "category_restored", "Category restored"
         PAYMENT_INSTRUMENT_CHANGED = "payment_instrument_changed", "Payment instrument changed"
         MERCHANT_ALIAS_CREATED = "merchant_alias_created", "Merchant alias created"
         CATEGORY_RULE_CREATED = "category_rule_created", "Category rule created"

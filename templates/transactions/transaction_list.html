@@ -13,8 +13,8 @@
             {{ transaction.occurred_at }} · {{ transaction.transaction_type }} · {{ transaction.display_merchant }} · {{ transaction.display_amount.format }} · {{ transaction.display_category }} · {{ transaction.display_card }}
             · <a href="{% url 'transaction-detail' transaction.pk %}">Details</a>
             · <a href="{% url 'transaction-category' transaction.pk %}">Categorize</a>
-            · <a href="{% url 'transaction-edit' transaction.pk %}">Edit</a>
-            · <a href="{% url 'transaction-delete' transaction.pk %}">Delete</a>
+            {% if transaction.status == 'draft' %}· <a href="{% url 'transaction-edit' transaction.pk %}">Edit</a>{% endif %}
+            {% if transaction.status != 'voided' %}· <a href="{% url 'transaction-delete' transaction.pk %}">Delete</a>{% endif %}
           </li>
         {% endfor %}
       </ul>

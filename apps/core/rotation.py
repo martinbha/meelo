@@ -84,6 +84,11 @@ class EncryptedModel:
     #: directly; a ledger entry belongs to whoever owns its transaction, so it
     #: is reached through that.
     owner_filter: str = "user_id"
+    #: Upper limit on rows held at once, for models whose rows are large.
+    max_batch: int | None = None
+
+    def batch_size(self, requested: int) -> int:
+        return min(requested, self.max_batch) if self.max_batch else requested
 
     def model(self) -> Any:
         from django.apps import apps
@@ -120,6 +125,8 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
         ),
         (("merchant_blind_index", "merchant_raw_encrypted", "merchant"),),
     ),
+    EncryptedModel("reconciliation.InstallmentPayment", ("amount_encrypted",)),
+    EncryptedModel("observations.CardStatement", ("total_encrypted",)),
     EncryptedModel(
         "categorization.Category",
         ("name_encrypted", "monthly_budget_encrypted"),
@@ -168,6 +175,8 @@ ENCRYPTED_MODELS: tuple[EncryptedModel, ...] = (
     ),
     EncryptedModel("ocr.OcrToken", ("text_encrypted", "normalized_text_encrypted")),
     EncryptedModel("reconciliation.ReconciliationMatch", ("match_features_json_encrypted",)),
+    # Whole screenshots: two hundred at once would be gigabytes.
+    EncryptedModel("processing.RetainedSource", ("image_encrypted",), max_batch=4),
     EncryptedModel(
         "processing.SourceDocument",
         (
@@ -357,7 +366,7 @@ def rotate_model(
         cursor = resume_point(user=user, new_version=new_version, label=spec.label)
         if cursor:
             queryset = queryset.filter(pk__gt=cursor)
-    for batch in _batches(queryset, batch_size):
+    for batch in _batches(queryset, spec.batch_size(batch_size)):
         with db_transaction.atomic():
             for record in batch:
                 report.rows_examined += 1
@@ -515,7 +524,7 @@ def verify_user(
     report = VerificationReport()
     for spec in models or ENCRYPTED_MODELS:
         queryset = spec.model().objects.filter(**{spec.owner_filter: user.pk})
-        for batch in _batches(queryset, batch_size):
+        for batch in _batches(queryset, spec.batch_size(batch_size)):
             for record in batch:
                 report.rows_checked += 1
                 for name in spec.fields:

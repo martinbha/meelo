@@ -4,9 +4,10 @@
 {% block content %}
   <section aria-labelledby="instruments-heading">
     <h1 id="instruments-heading">Payment instruments</h1>
-    <p><a href="{% url 'instrument-new' %}">Add card</a></p>
+    <p><a href="{% url 'instrument-new' %}">Add card</a> · <a href="{% url 'statement-list' %}">Card statements</a> · <a href="{% url 'installment-list' %}">Installments</a></p>
     {% if rows %}
-      <table>
+      <div class="table-responsive">
+      <table class="table">
         <thead>
           <tr><th>Instrument</th><th>Type</th><th>Ending</th><th>Posts against</th></tr>
         </thead>
@@ -25,6 +26,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     {% else %}
       <p>No payment instruments yet.</p>
     {% endif %}

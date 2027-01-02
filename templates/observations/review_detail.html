@@ -12,10 +12,12 @@
         ({{ latest_run.created_at|date:"Y-m-d H:i" }})
       {% endif %}
     </p>
+    {% if has_image %}
     <form method="post" action="{% url 'document-reprocess' pk=document.pk %}" hx-boost="false">
       {% csrf_token %}
-      <button type="submit" class="secondary">Re-run OCR</button>
+      <button type="submit" class="btn btn-outline-secondary">Re-run OCR</button>
     </form>
+    {% endif %}
 
     <form method="post" action="{% url 'document-override' pk=document.pk %}"
           class="document-override" hx-boost="false">
@@ -23,11 +25,15 @@
       <fieldset>
         <legend>Read this screenshot as</legend>
         <p class="field-help">
-          Detected as {{ document.get_source_type_display }}. Change this when the
-          guess is wrong, then re-run OCR so the right parser reads the screenshot.
+          Detected as {{ document.get_source_type_display }}.
+          {% if document.source_type_override %}
+            You set it to {{ document.get_source_type_override_display }}, which is used instead.
+          {% endif %}
+          Change this when the guess is wrong, then re-run OCR so the right parser
+          reads the screenshot.
         </p>
         {{ override_form.as_p }}
-        <button type="submit" class="secondary">Save reading</button>
+        <button type="submit" class="btn btn-outline-secondary">Save reading</button>
       </fieldset>
     </form>
   </header>
@@ -36,32 +42,38 @@
     <figure class="review-screenshot">
       <figcaption>Original screenshot</figcaption>
       {% if has_image %}
-        <div class="screenshot-frame" style="--image-width: {{ document.image_width }}; --image-height: {{ document.image_height }};">
+        <div class="screenshot-frame">
           <img src="{% url 'document-image' pk=document.pk %}" alt="Uploaded screenshot"
                width="{{ document.image_width }}" height="{{ document.image_height }}">
-          {% for row in rows %}
-            {% if row.region %}
-              <span class="ocr-region {% if row.observation.requires_review %}ocr-region-flagged{% endif %}"
-                    data-row="{{ row.observation.row_index }}"
-                    title="Row {{ row.observation.row_index|add:1 }}"
-                    style="left: calc({{ row.region.left }} / var(--image-width) * 100%);
-                           top: calc({{ row.region.top }} / var(--image-height) * 100%);
-                           width: calc(({{ row.region.right }} - {{ row.region.left }}) / var(--image-width) * 100%);
-                           height: calc(({{ row.region.bottom }} - {{ row.region.top }}) / var(--image-height) * 100%);">
-                <span class="visually-hidden">Row {{ row.observation.row_index|add:1 }}</span>
-              </span>
-            {% endif %}
-          {% endfor %}
+          {# Drawn in the image's own pixels. Inline styles are blocked by the production CSP. #}
+          <svg class="ocr-regions" viewBox="0 0 {{ document.image_width }} {{ document.image_height }}"
+               preserveAspectRatio="none" role="group" aria-label="Detected rows">
+            {% for row in rows %}
+              {% if row.region %}
+                <rect class="ocr-region{% if row.observation.requires_review %} ocr-region-flagged{% endif %}"
+                      data-row="{{ row.observation.row_index }}"
+                      x="{{ row.region.left }}" y="{{ row.region.top }}"
+                      width="{{ row.region.width }}" height="{{ row.region.height }}">
+                  <title>Row {{ row.observation.row_index|add:1 }}</title>
+                </rect>
+              {% endif %}
+            {% endfor %}
+          </svg>
         </div>
       {% else %}
         <p class="empty-state">
-          The original image is no longer stored, so regions cannot be shown.
+          The original image is no longer stored, so regions cannot be shown and OCR
+          cannot run again. <a href="{% url 'upload-new' %}">Upload the same file</a>
+          to restore it. The rows below are kept.
         </p>
       {% endif %}
     </figure>
 
     <div class="review-rows">
       <h2>Extracted rows</h2>
+      {% if document.card_statement %}
+        <p>This is a card statement. Its total is kept under <a href="{% url 'statement-list' %}">Card statements</a> and is not a transaction.</p>
+      {% endif %}
       {% for row in rows %}
         <article class="review-row {% if row.observation.requires_review %}review-row-flagged{% endif %}"
                  id="row-{{ row.observation.row_index }}" data-row="{{ row.observation.row_index }}">
@@ -70,7 +82,7 @@
             <span class="status-badge status-{{ row.observation.review_status }}">
               {{ row.observation.get_review_status_display }}
             </span>
-            <span class="confidence" title="OCR {{ row.observation.ocr_confidence|floatformat:2 }} · parser {{ row.observation.parser_confidence|floatformat:2 }}">
+            <span class="confidence confidence-{{ row.confidence_level }}" title="OCR {{ row.observation.ocr_confidence|floatformat:2 }} · parser {{ row.observation.parser_confidence|floatformat:2 }}">
               Confidence {{ row.observation.overall_confidence|floatformat:2 }}
             </span>
           </header>
@@ -120,7 +132,7 @@
                     hx-boost="false">
                 {% csrf_token %}
                 {{ row.form.as_p }}
-                <button type="submit">Save correction</button>
+                <button type="submit" class="btn btn-primary">Save correction</button>
               </form>
             </details>
 
@@ -131,25 +143,25 @@
                 {% csrf_token %}
                 {% if row.observation.risk_score >= 80 or row.observation.amount_uncertain %}
                   <label class="confirm-required">
-                    <input type="checkbox" name="confirmed" value="1" required>
+                    <input class="form-check-input" type="checkbox" name="confirmed" value="1" required>
                     This row is low confidence or its amount is disputed — confirm to accept.
                   </label>
                 {% endif %}
                 {% if row.repeat %}
-                  <label class="confirm-required"><input type="checkbox" name="allow_repeat" value="1" required>
+                  <label class="confirm-required"><input class="form-check-input" type="checkbox" name="allow_repeat" value="1" required>
                     Possible duplicate. Check only if this is a separate transaction. Reject the row if it is a duplicate.
                   </label>
                 {% endif %}
                 {% if not row.observation.financial_account_guess_id and not row.observation.payment_instrument_guess_id %}
                   <p>Select an account or card under Correct fields before accepting.</p>
                 {% endif %}
-                <button type="submit">Accept</button>
+                <button type="submit" class="btn btn-primary">Accept</button>
               </form>
               <form method="post"
                     action="{% url 'observation-action' pk=row.observation.pk action='reject' %}"
                     hx-boost="false">
                 {% csrf_token %}
-                <button type="submit" class="destructive">Reject</button>
+                <button type="submit" class="btn btn-outline-danger">Reject</button>
               </form>
             </div>
           {% elif row.observation.merged_into_id %}

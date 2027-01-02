@@ -42,7 +42,8 @@ def starter_category(
     index = name_index(Category, name, user, search_key)
     existing = Category.objects.filter(user=user, parent=None, name_blind_index=index).first()
     if existing:
-        return existing if existing.category_type == Category.CategoryType.EXPENSE else None
+        usable = existing.is_active and existing.category_type == Category.CategoryType.EXPENSE
+        return existing if usable else None
     category = Category(
         user=user, category_type=Category.CategoryType.EXPENSE, name_blind_index=index
     )

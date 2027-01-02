@@ -24,10 +24,12 @@ no breakdown, because it looks like an answer.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
+from apps.categorization.models import Category
+from apps.categorization.tree import with_descendants
 from apps.transactions.classification import bucket_of
 from apps.transactions.models import CanonicalTransaction
 
@@ -179,7 +181,7 @@ def category_breakdown(
     # another currency are never fetched, let alone decrypted.
     queryset = queryset.filter(currency=currency.upper())
     if category_id is not None:
-        queryset = queryset.filter(category_id=category_id)
+        queryset = queryset.filter(category_id__in=with_descendants(user, category_id))
     rows = _spending_rows(queryset)
     return _build(
         rows,
@@ -194,6 +196,72 @@ def category_breakdown(
         start=start,
         end=end,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryNode:
+    """One row of the category tree: a total, or a category's own part of it."""
+
+    line: BreakdownLine
+    depth: int
+    #: True for the row holding what was filed under a parent itself, which is
+    #: listed among its children so that they add up to it.
+    is_direct: bool = False
+
+
+def category_tree(
+    user: Any, breakdown: Breakdown, *, data_key: bytes | None = None
+) -> tuple[CategoryNode, ...]:
+    """Roll a category breakdown up its hierarchy, parents before children.
+
+    Built from the breakdown's lines rather than from the transactions again, so
+    the top level adds up to the same total by construction. A parent appears
+    when anything beneath it does, even if nothing was filed under it directly.
+    """
+
+    own = {line.key: line for line in breakdown.lines if line.key}
+    categories = {str(item.pk): item for item in Category.objects.filter(user_id=user.pk)}
+    children: dict[str, list[str]] = {}
+    for key, category in categories.items():
+        children.setdefault(str(category.parent_id or ""), []).append(key)
+
+    def build(key: str, depth: int) -> list[CategoryNode]:
+        direct = own.get(key)
+        branches = (build(child, depth + 1) for child in children.get(key, ()))
+        below = sorted(filter(None, branches), key=_branch_order)
+        if direct is None and not below:
+            return []
+        label = (
+            direct.label
+            if direct is not None
+            else categories[key].read_field("name_encrypted", key=data_key)
+        )
+        if not below:
+            assert direct is not None
+            return [CategoryNode(direct, depth)]
+        parts = [rows[0].line for rows in below] + ([direct] if direct else [])
+        total = BreakdownLine(
+            key=key,
+            label=label,
+            **{name: sum(getattr(part, name) for part in parts) for name in _FIELDS},
+        )
+        nodes = [CategoryNode(total, depth)]
+        for rows in below:
+            nodes.extend(rows)
+        if direct is not None:
+            own_line = replace(direct, label=f"{label} (not in a subcategory)")
+            nodes.append(CategoryNode(own_line, depth + 1, is_direct=True))
+        return nodes
+
+    branches = [build(key, 0) for key in children.get("", ())]
+    nodes = [node for rows in sorted(filter(None, branches), key=_branch_order) for node in rows]
+    if breakdown.unassigned is not None:
+        nodes.append(CategoryNode(breakdown.unassigned, 0))
+    return tuple(nodes)
+
+
+def _branch_order(rows: list[CategoryNode]) -> tuple[int, str]:
+    return -rows[0].line.net_spending_minor, rows[0].line.label
 
 
 def merchant_breakdown(
@@ -214,7 +282,7 @@ def merchant_breakdown(
 
     queryset = reportable_transactions(user, start=start, end=end).filter(currency=currency.upper())
     if category_id is not None:
-        queryset = queryset.filter(category_id=category_id)
+        queryset = queryset.filter(category_id__in=with_descendants(user, category_id))
     rows = _spending_rows(queryset)
     return _build(
         rows,

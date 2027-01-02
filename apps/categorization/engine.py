@@ -16,22 +16,26 @@ Two properties follow from that and are worth stating plainly:
   row the user has already answered would undo their work on a schedule.
 
 Matching happens on blind indexes, so a rule is found without decrypting every
-merchant in the database. That also bounds what this module can express: an
-index supports equality and nothing else, so substring rules are left to the
-work that gives them somewhere to run (#191).
+merchant in the database. An index supports equality and nothing else, so the
+substring rules are different: when the caller holds the owner's key, those few
+patterns are opened and compared in memory. Without a key they are skipped.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, cast
 
 from django.db.models import Case, IntegerField, Q, Value, When
 
+from apps.core.errors import InvalidRequestError
+from apps.core.searchable import normalize_name
 from apps.transactions.models import CanonicalTransaction
 
 from .models import Category, CategoryRule, MerchantAlias
+from .normalization import normalize_merchant
 
 
 class CategorySource(StrEnum):
@@ -131,6 +135,83 @@ def _by_specificity(transaction: CanonicalTransaction, queryset: Any) -> Any:
     ).order_by("-priority", "scope_rank", "-created_at")
 
 
+def _contains_rule(
+    transaction: CanonicalTransaction,
+    user: Any,
+    *,
+    rule_type: str,
+    field: str,
+    normalize: Callable[[str], str],
+    data_key: bytes | None,
+) -> CategoryRule | None:
+    """The first rule whose pattern appears inside this transaction's name."""
+
+    if data_key is None or not getattr(transaction, field):
+        return None
+    rules = _by_specificity(
+        transaction,
+        CategoryRule.objects.filter(
+            user_id=user.pk, is_active=True, category__is_active=True, rule_type=rule_type
+        ).filter(_scoped_to(transaction)),
+    )
+    name: str | None = None
+    for rule in rules:
+        if name is None:
+            name = _normalized(transaction.read_field(field, key=data_key), normalize)
+        pattern = _normalized(
+            rule.read_field("merchant_pattern_encrypted", key=data_key), normalize
+        )
+        if pattern and pattern in name:
+            return cast(CategoryRule, rule)
+    return None
+
+
+def _normalized(value: str, normalize: Callable[[str], str]) -> str:
+    try:
+        return normalize(value)
+    except InvalidRequestError:
+        # Nothing comparable survives, so nothing can match it.
+        return ""
+
+
+def _merchant_rule(
+    transaction: CanonicalTransaction, user: Any, data_key: bytes | None
+) -> CategoryDecision | None:
+    """A rule on the merchant: an exact name first, then a fragment of one."""
+
+    exact = _user_rule(transaction, user)
+    if exact is not None:
+        return exact
+    rule = _contains_rule(
+        transaction,
+        user,
+        rule_type=CategoryRule.RuleType.MERCHANT_CONTAINS,
+        field="merchant_encrypted",
+        normalize=normalize_merchant,
+        data_key=data_key,
+    )
+    return CategoryDecision(rule.category, CategorySource.USER_RULE, rule.pk) if rule else None
+
+
+def _any_counterparty_rule(
+    transaction: CanonicalTransaction, user: Any, data_key: bytes | None
+) -> CategoryDecision | None:
+    exact = _counterparty_rule(transaction, user)
+    if exact is not None:
+        return exact
+    rule = _contains_rule(
+        transaction,
+        user,
+        rule_type=CategoryRule.RuleType.COUNTERPARTY_CONTAINS,
+        field="counterparty_encrypted",
+        normalize=normalize_name,
+        data_key=data_key,
+    )
+    if rule is None:
+        return None
+    return CategoryDecision(rule.category, CategorySource.COUNTERPARTY_RULE, rule.pk)
+
+
 def _user_rule(transaction: CanonicalTransaction, user: Any) -> CategoryDecision | None:
     if not transaction.merchant_blind_index:
         return None
@@ -139,6 +220,9 @@ def _user_rule(transaction: CanonicalTransaction, user: Any) -> CategoryDecision
         CategoryRule.objects.filter(
             user_id=user.pk,
             is_active=True,
+            # An archived category is history. Rules keep pointing at it so that
+            # restoring it brings them back, but they stop filing anything new.
+            category__is_active=True,
             rule_type=CategoryRule.RuleType.MERCHANT_EXACT,
             merchant_pattern_blind_index=transaction.merchant_blind_index,
         ).filter(_scoped_to(transaction)),
@@ -155,6 +239,7 @@ def _card_rule(transaction: CanonicalTransaction, user: Any) -> CategoryDecision
         CategoryRule.objects.filter(
             user_id=user.pk,
             is_active=True,
+            category__is_active=True,
             rule_type=CategoryRule.RuleType.PAYMENT_INSTRUMENT,
             payment_instrument_id=transaction.payment_instrument_id,
         )
@@ -174,6 +259,7 @@ def _merchant_alias(transaction: CanonicalTransaction, user: Any) -> CategoryDec
             user_id=user.pk,
             alias_blind_index=transaction.merchant_blind_index,
             default_category__isnull=False,
+            default_category__is_active=True,
         )
         .filter(
             Q(payment_instrument_id=transaction.payment_instrument_id)
@@ -202,6 +288,7 @@ def _counterparty_rule(transaction: CanonicalTransaction, user: Any) -> Category
         CategoryRule.objects.filter(
             user_id=user.pk,
             is_active=True,
+            category__is_active=True,
             rule_type=CategoryRule.RuleType.COUNTERPARTY_EXACT,
             merchant_pattern_blind_index=transaction.counterparty_blind_index,
         ).filter(_scoped_to(transaction)),
@@ -227,6 +314,7 @@ def _prior_confirmation(transaction: CanonicalTransaction, user: Any) -> Categor
             merchant_blind_index=transaction.merchant_blind_index,
             category_source=CategorySource.MANUAL_OVERRIDE,
             category__isnull=False,
+            category__is_active=True,
         )
         .exclude(pk=transaction.pk)
         .order_by("-occurred_at", "-created_at")
@@ -237,7 +325,9 @@ def _prior_confirmation(transaction: CanonicalTransaction, user: Any) -> Categor
     return CategoryDecision(previous.category, CategorySource.PRIOR_CONFIRMATION, previous.pk)
 
 
-def classify(transaction: CanonicalTransaction, *, user: Any) -> CategoryDecision:
+def classify(
+    transaction: CanonicalTransaction, *, user: Any, data_key: bytes | None = None
+) -> CategoryDecision:
     """Decide this transaction's category and say what decided it.
 
     Pure with respect to the database: nothing is written here, so a caller can
@@ -253,14 +343,15 @@ def classify(transaction: CanonicalTransaction, *, user: Any) -> CategoryDecisio
             transaction.category, CategorySource(transaction.category_source), transaction.pk
         )
 
-    for resolver in (
-        _user_rule,
-        _card_rule,
-        _merchant_alias,
-        _counterparty_rule,
-        _prior_confirmation,
-    ):
-        decision = resolver(transaction, user)
+    resolvers: tuple[Callable[[], CategoryDecision | None], ...] = (
+        lambda: _merchant_rule(transaction, user, data_key),
+        lambda: _card_rule(transaction, user),
+        lambda: _merchant_alias(transaction, user),
+        lambda: _any_counterparty_rule(transaction, user, data_key),
+        lambda: _prior_confirmation(transaction, user),
+    )
+    for resolve in resolvers:
+        decision = resolve()
         if decision is not None and decision.category is not None:
             return decision
 

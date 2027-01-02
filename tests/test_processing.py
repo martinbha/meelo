@@ -483,8 +483,8 @@ def test_worker_classifies_missing_temporary_file(user: Any) -> None:
     document.refresh_from_db()
     job.refresh_from_db()
     assert document.processing_status == SourceDocument.Status.FAILED
-    assert document.error_code == "TEMP_PATH_INVALID"
-    assert job.last_error_code == "TEMP_PATH_INVALID"
+    assert document.error_code == "TEMP_FILE_MISSING"
+    assert job.last_error_code == "TEMP_FILE_MISSING"
 
 
 @pytest.mark.django_db

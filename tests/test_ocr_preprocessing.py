@@ -91,3 +91,14 @@ def test_variant_selection_depends_on_engine_and_source_type(
 def test_variant_selection_rejects_unknown_engines() -> None:
     with pytest.raises(OcrConfigurationError, match="No preprocessing policy"):
         select_variant(engine="unknown", source_type="unknown")
+
+
+def test_boxes_are_mapped_back_to_the_original_image() -> None:
+    from apps.ocr.contracts import BoundingBox
+
+    found = BoundingBox(200, 101, 400, 160)
+    assert PreprocessingSettings(scale=2.0).to_source(found) == BoundingBox(100, 50, 200, 80)
+    cropped = PreprocessingSettings(scale=2.0, crop=(10, 20, 500, 500))
+    assert cropped.to_source(found) == BoundingBox(110, 70, 210, 100)
+    with pytest.raises(OcrConfigurationError):
+        PreprocessingSettings(rotation=90).to_source(found)

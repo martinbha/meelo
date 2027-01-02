@@ -10,7 +10,8 @@
   </p>
 
   {% if previews %}
-    <table class="queue-table">
+    <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">What each scope would reach</caption>
       <thead>
         <tr>
@@ -33,12 +34,13 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% endif %}
 
   <form method="post" hx-boost="false">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Save the correction</button>
+    <button type="submit" class="btn btn-primary">Save the correction</button>
     <a href="{% url 'transaction-list' %}" class="secondary">Cancel</a>
   </form>
 </section>

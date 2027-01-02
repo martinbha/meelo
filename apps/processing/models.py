@@ -47,7 +47,7 @@ class SourceDocument(EncryptedFieldsMixin, models.Model):
         DELETED = "deleted", "Deleted"
 
     class RetentionPolicy(models.TextChoices):
-        IMMEDIATE = "immediate", "Delete after processing"
+        IMMEDIATE = "immediate", "Delete after review"
         ONE_DAY = "one_day", "Retain for one day"
         SEVEN_DAYS = "seven_days", "Retain for seven days"
         THIRTY_DAYS = "thirty_days", "Retain for thirty days"
@@ -132,6 +132,30 @@ class SourceDocument(EncryptedFieldsMixin, models.Model):
 
     def __str__(self) -> str:
         return f"{self.pk} ({self.processing_status})"
+
+
+class RetainedSource(EncryptedFieldsMixin, models.Model):
+    """The encrypted original of one document, kept until review or expiry.
+
+    Its own table so that listing documents never loads images. Read it through
+    :mod:`apps.processing.sources`.
+    """
+
+    encrypted_fields = ("image_encrypted",)
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="retained_sources"
+    )
+    document = models.OneToOneField(
+        SourceDocument, on_delete=models.CASCADE, related_name="retained_source"
+    )
+    #: The image, base64-encoded and then encrypted like every other value.
+    image_encrypted = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"Original of {self.document_id}"
 
 
 class ProcessingJob(models.Model):

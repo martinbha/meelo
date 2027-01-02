@@ -11,7 +11,7 @@ from typing import Any
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import FileResponse, Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.views.generic import View
 
@@ -27,7 +27,12 @@ from apps.core.selection_labels import (
 from apps.processing.forms import DocumentOverrideForm
 from apps.processing.models import SourceDocument
 from apps.processing.overrides import set_document_overrides
-from apps.processing.storage import document_directory
+from apps.processing.sources import (
+    SourceUnavailableError,
+    read_source,
+    source_available,
+)
+from apps.processing.storage import ALLOWED_UPLOAD_TYPES
 
 # The view layer is the only place the two apps meet. Reconciliation
 # depends on observations' services, never on this module, so importing it
@@ -46,14 +51,7 @@ from .review import (
     merge_observations,
     reject_observation,
 )
-
-#: Image types a stored original may have, mapped to their content type.
-IMAGE_CONTENT_TYPES = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
-}
+from .risk import confidence_level
 
 
 def _data_key(request: HttpRequest) -> bytes:
@@ -127,6 +125,7 @@ class ObservationReviewView(LoginRequiredMixin, View):
                 {
                     "observation": observation,
                     "values": decrypted,
+                    "confidence_level": confidence_level(observation.overall_confidence),
                     "repeat": possible_repeat(observation, decrypted.amount, data_key),
                     "region": _region(decrypted.source_region),
                     "financial_account_label": (
@@ -189,7 +188,7 @@ class ObservationReviewView(LoginRequiredMixin, View):
                         "institution": document.institution_override,
                     }
                 ),
-                "has_image": _image_path(document) is not None,
+                "has_image": source_available(document),
             },
         )
 
@@ -206,38 +205,28 @@ def _region(payload: str) -> dict[str, int] | None:
         return None
     try:
         region = decode_json(payload, expected=dict)
-        return {key: int(region[key]) for key in ("left", "top", "right", "bottom")}
+        box = {key: int(region[key]) for key in ("left", "top", "right", "bottom")}
+        return {
+            **box,
+            "width": max(box["right"] - box["left"], 0),
+            "height": max(box["bottom"] - box["top"], 0),
+        }
     except (MalformedPayloadError, KeyError, TypeError, ValueError):
         return None
 
 
-def _image_path(document: SourceDocument) -> Any:
-    """Locate the stored original, if retention has not removed it yet."""
-
-    if document.original_deleted_at is not None:
-        return None
-    try:
-        directory = document_directory(document.pk)
-    except ValueError:
-        return None
-    for suffix in IMAGE_CONTENT_TYPES:
-        candidate = directory / f"original{suffix}"
-        if not candidate.is_symlink() and candidate.is_file():
-            return candidate
-    return None
-
-
 class DocumentImageView(LoginRequiredMixin, View):
-    """Serve a stored screenshot to its owner and to nobody else."""
+    """Serve a retained screenshot to its owner and to nobody else."""
 
-    def get(self, request: HttpRequest, pk: Any) -> FileResponse:
+    def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
         document = get_owned_object_or_404(SourceDocument, request.user, pk=pk)
-        path = _image_path(document)
-        if path is None:
+        if document.mime_type not in ALLOWED_UPLOAD_TYPES:
             raise Http404
-        response = FileResponse(
-            path.open("rb"), content_type=IMAGE_CONTENT_TYPES[path.suffix.lower()]
-        )
+        try:
+            image = read_source(document, data_key=_data_key(request))
+        except SourceUnavailableError as exc:
+            raise Http404 from exc
+        response = HttpResponse(image, content_type=document.mime_type)
         # The original is private user data: never cached by a shared proxy.
         response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"
@@ -264,7 +253,16 @@ class ObservationActionView(LoginRequiredMixin, View):
         return redirect("observation-review", pk=observation.source_document_id)
 
     def _correct(self, request: HttpRequest, observation: ImportedObservation) -> None:
-        form = ObservationCorrectionForm(request.POST, user=request.user)
+        form = ObservationCorrectionForm(
+            request.POST,
+            user=request.user,
+            # The row's current mapping stays valid even if it was deactivated since.
+            initial={
+                "financial_account_guess": observation.financial_account_guess_id,
+                "payment_instrument_guess": observation.payment_instrument_guess_id,
+                "category_guess": observation.category_guess_id,
+            },
+        )
         if not form.is_valid():
             messages.error(request, "The correction could not be saved; check the fields.")
             return
@@ -296,6 +294,7 @@ class ObservationActionView(LoginRequiredMixin, View):
             transaction_type=form.cleaned_data.get("transaction_type") or None,
             confirmed=bool(form.cleaned_data.get("confirmed")),
             allow_repeat=request.POST.get("allow_repeat") == "1",
+            search_key=request_search_key(request),
         )
         messages.success(request, "The transaction was recorded.")
 
@@ -358,7 +357,7 @@ class DocumentReprocessView(LoginRequiredMixin, View):
     def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
         document = get_owned_object_or_404(SourceDocument, request.user, pk=pk)
         try:
-            request_reprocess(document.pk, user=request.user)
+            request_reprocess(document.pk, user=request.user, data_key=_data_key(request))
         except ApplicationError as error:
             messages.error(request, error.public_message)
         else:

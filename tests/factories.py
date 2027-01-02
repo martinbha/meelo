@@ -118,3 +118,23 @@ def make_transaction(
     transaction.full_clean()
     transaction.save()
     return transaction
+
+
+def png_bytes(size: tuple[int, int] = (2, 2)) -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    output = BytesIO()
+    Image.new("RGB", size, "white").save(output, format="PNG")
+    return output.getvalue()
+
+
+def retain_original(document: Any, image: bytes | None = None, *, data_key: Any = None) -> bytes:
+    """Give a document an original, as an upload would have."""
+
+    from apps.processing.sources import retain_source
+
+    content = image if image is not None else png_bytes()
+    retain_source(document, content, data_key=data_key)
+    return content

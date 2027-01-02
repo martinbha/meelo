@@ -6,11 +6,16 @@ import pytest
 from django.contrib import admin
 from django.core.management import call_command
 from django.test import RequestFactory
+from django.urls import reverse
 
-from apps.categorization.models import Category
+from apps.categorization.models import Category, CategoryRule, MerchantAlias
 from apps.financial_accounts.models import FinancialAccount
+from apps.instruments.models import PaymentInstrument
+from apps.ledger.models import LedgerAccount, LedgerEntry
 from apps.processing.models import ProcessingJob
 from apps.transactions.models import CanonicalTransaction
+from tests.factories import make_account
+from tests.test_pipeline_failure_modes import worker_user as worker_user
 
 
 @pytest.fixture
@@ -64,3 +69,60 @@ def test_non_superuser_admin_queries_are_owner_scoped(user: Any) -> None:
 
     model_admin = admin.site._registry[FinancialAccount]
     assert list(model_admin.get_queryset(request)) == [own]
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        Category,
+        CategoryRule,
+        MerchantAlias,
+        FinancialAccount,
+        PaymentInstrument,
+        CanonicalTransaction,
+        LedgerAccount,
+        LedgerEntry,
+    ],
+)
+def test_encrypted_records_cannot_be_added_in_the_admin(admin_client: Any, model: Any) -> None:
+    options = model._meta
+    url = reverse(f"admin:{options.app_label}_{options.model_name}_add")
+    assert admin_client.get(url).status_code == 403
+
+
+def test_admin_settings_edits_cannot_touch_ciphertext_or_indexes(
+    admin_client: Any, user: Any
+) -> None:
+    account = make_account(user)
+    url = reverse("admin:financial_accounts_financialaccount_change", args=[account.pk])
+    fields = admin_client.get(url).context["adminform"].form.fields
+    assert not [name for name in fields if name.endswith(("_encrypted", "_blind_index"))]
+    assert "user" not in fields
+
+    response = admin_client.post(
+        url,
+        {
+            "account_type": "savings",
+            "currency": "KRW",
+            "name_blind_index": "forged",
+            "name_encrypted": "forged",
+        },
+    )
+    assert response.status_code == 302
+    account.refresh_from_db()
+    assert account.account_type == "savings"
+    assert account.name_blind_index == "factory-checking"
+    assert account.name_encrypted == "checking"
+
+
+@pytest.mark.django_db
+def test_fixtures_are_encrypted_when_encryption_is_required(
+    worker_user: Any, settings: Any
+) -> None:
+    settings.FIELD_ENCRYPTION_REQUIRED = True
+    call_command("load_domain_fixtures", email=worker_user.email)
+    call_command("load_domain_fixtures", email=worker_user.email)
+
+    rows = [*Category.objects.all(), *FinancialAccount.objects.all()]
+    assert len(rows) == 4
+    assert all(row.is_fully_encrypted for row in rows)

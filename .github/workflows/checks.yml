@@ -150,6 +150,15 @@ jobs:
       - name: Smoke test application image
         run: ./scripts/smoke_test_image.sh finance-ocr:ci
 
+      # Real Korean recognition, which the token fixtures cannot show. Scores,
+      # timings and versions are compared with tests/ocr_image_baselines.json.
+      - name: Korean OCR accuracy gate
+        run: ./scripts/run_ocr_accuracy_gate.sh finance-ocr:ci ocr-accuracy
+
+      - name: Show the OCR accuracy report
+        if: always()
+        run: cat ocr-accuracy/*.json
+
       - name: Scan application image
         uses: aquasecurity/trivy-action@v0.36.0
         with:

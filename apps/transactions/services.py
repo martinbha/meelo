@@ -6,7 +6,7 @@ from typing import Any
 
 from django.db import transaction as db_transaction
 
-from apps.categorization.engine import CategorySource
+from apps.categorization.engine import CategorySource, classify
 from apps.categorization.models import Category
 from apps.categorization.normalization import merchant_blind_index
 from apps.core.audit import record_audit_event
@@ -84,6 +84,27 @@ def _apply_blind_indexes(
     )
 
 
+def category_metadata(transaction: CanonicalTransaction) -> dict[str, str]:
+    """What the audit log records about a category: identifiers, never a name."""
+
+    return {
+        "category_id": str(transaction.category_id or ""),
+        "category_source": str(transaction.category_source),
+    }
+
+
+def _categorize_undecided(
+    transaction: CanonicalTransaction, *, user: Any, data_key: bytes | None
+) -> None:
+    """File a manual entry the way an imported one is, unless the user chose."""
+
+    if transaction.category_source != CategorySource.UNCATEGORIZED:
+        return
+    decision = classify(transaction, user=user, data_key=data_key)
+    transaction.category = decision.category
+    transaction.category_source = decision.source
+
+
 #: The fields on a transaction that hold a value rather than a reference. All of
 #: them are encrypted together once the row has an identity, because the
 #: associated data binds each one to this record.
@@ -155,13 +176,18 @@ def create_manual_transaction(
         counterparty=counterparty,
         blind_index_key=blind_index_key,
     )
+    _categorize_undecided(transaction, user=user, data_key=data_key)
     validate_transaction_invariants(transaction, data_key=data_key)
     transaction.save()
     record_audit_event(
         user=user,
         event_type="transaction_created",
         obj=transaction,
-        metadata={"source": "manual", "transaction_type": transaction.transaction_type},
+        metadata={
+            "source": "manual",
+            "transaction_type": transaction.transaction_type,
+            **category_metadata(transaction),
+        },
     )
     return transaction
 
@@ -194,6 +220,7 @@ def update_manual_transaction(
     if transaction is None:
         raise InvalidRequestError("Transaction not found.")
     assert_editable_in_place(transaction)
+    previous_category_id = transaction.category_id
     _validate_related_objects(
         user=user, account=financial_account, instrument=payment_instrument, category=category
     )
@@ -233,6 +260,7 @@ def update_manual_transaction(
         counterparty=counterparty,
         blind_index_key=blind_index_key,
     )
+    _categorize_undecided(transaction, user=user, data_key=data_key)
     validate_transaction_invariants(transaction, data_key=data_key)
     transaction.save()
     record_audit_event(
@@ -241,4 +269,11 @@ def update_manual_transaction(
         obj=transaction,
         metadata={"source": "manual", "transaction_type": transaction.transaction_type},
     )
+    if transaction.category_id != previous_category_id:
+        record_audit_event(
+            user=user,
+            event_type="category_changed",
+            obj=transaction,
+            metadata=category_metadata(transaction),
+        )
     return transaction

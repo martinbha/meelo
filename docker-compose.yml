@@ -84,7 +84,9 @@ services:
       resources:
         limits:
           cpus: "2.0"
-          memory: 2g
+          # Text detection peaks near 2.7 GB. Keep this equal to
+          # OCR_ENGINE_MEMORY_LIMIT_MB.
+          memory: 3g
     networks:
       - internal
     tmpfs:
@@ -93,15 +95,32 @@ services:
       test:
         [
           "CMD",
+          # Whether this worker is still taking jobs, not just whether the
+          # database answers.
           "python",
           "manage.py",
-          "shell",
-          "-c",
-          "from django.db import connection; connection.ensure_connection()",
+          "check_worker",
         ]
       interval: 30s
-      timeout: 10s
+      timeout: 15s
       retries: 3
+      start_period: 30s
+
+  # Writes the first master key. The only service that starts without one, and it
+  # refuses to replace a key that exists. The directory must belong to uid 10001.
+  init-key:
+    build: .
+    command:
+      ["python", "manage.py", "master_key", "generate", "--path", "/keys/field-encryption-master-key"]
+    profiles: ["tools"]
+    environment:
+      <<: *app-environment
+    volumes:
+      - ${FIELD_ENCRYPTION_MASTER_KEY_DIR:-./secrets}:/keys
+    read_only: true
+    network_mode: none
+    tmpfs:
+      - /tmp:mode=1777,size=16m
 
   # One-shot schema changes, as the only role that may make them. Run with
   # `docker compose run --rm migrate`; `up` never starts it.

@@ -294,3 +294,48 @@ def test_default_adapter_rejects_model_content_that_does_not_match_manifest(
 
     assert failure.value.code == "PADDLEOCR_FAILED"
     assert failure.value.retryable is False
+
+
+@pytest.mark.parametrize(
+    ("size", "side"),
+    [
+        ((2160, 3840), 800),  # A phone screenshot, as prepared: unchanged.
+        ((1080, 9000), 800),  # A long scrolling capture.
+        ((2000, 2000), 600),  # Square: same area, shorter side.
+        ((3840, 2160), 800),
+        ((1536, 2048), 692),  # A tablet.
+    ],
+)
+def test_detection_memory_is_bounded_by_area(size: tuple[int, int], side: int) -> None:
+    from apps.ocr.paddle import MAXIMUM_DETECTION_PIXELS, detection_side
+
+    assert detection_side(*size, 800) == side
+    shortest = side * min(size) / max(size)
+    assert side * shortest <= MAXIMUM_DETECTION_PIXELS * 1.001
+
+
+def test_a_square_image_is_detected_at_a_smaller_size(tmp_path: Path) -> None:
+    from PIL import Image
+
+    seen: list[dict[str, Any]] = []
+
+    class Engine:
+        def predict(self, path: str, **options: Any) -> list[Any]:
+            seen.append(options)
+            return []
+
+    engine = PaddleOcrEngine(factory=lambda **options: Engine())
+    for index, size in enumerate([(1080, 1920), (1000, 1000)]):
+        path = tmp_path / f"{index}.png"
+        Image.new("RGB", size, "white").save(path)
+        engine.run(path, OcrConfiguration(("ko",)))
+    assert seen == [{}, {"text_det_limit_side_len": 600}]
+
+
+def test_the_worker_has_the_memory_recognition_is_allowed() -> None:
+    import yaml
+    from django.conf import settings
+
+    compose = yaml.safe_load((settings.BASE_DIR / "docker-compose.yml").read_text())
+    limit = compose["services"]["worker"]["deploy"]["resources"]["limits"]["memory"]
+    assert limit == f"{settings.OCR_ENGINE_MEMORY_LIMIT_MB // 1024}g"

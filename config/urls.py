@@ -13,6 +13,7 @@ from django.views.generic import RedirectView
 from django.views.static import serve as serve_static
 
 from apps.categorization.views import (
+    CategoryArchiveView,
     CategoryCorrectionView,
     CategoryListView,
     CategoryRuleListView,
@@ -41,11 +42,17 @@ from apps.processing.views import (
     UploadDetailView,
     UploadListView,
 )
+from apps.reconciliation.installment_views import (
+    InstallmentCreateView,
+    InstallmentDetailView,
+    InstallmentListView,
+)
 from apps.reconciliation.views import (
     MatchActionView,
     MatchDetailView,
     MatchLinkView,
     MatchQueueView,
+    StatementListView,
 )
 from apps.reports.views import (
     AccountReportView,
@@ -56,6 +63,7 @@ from apps.reports.views import (
     MerchantReportView,
     OverviewReportView,
     SpendingReportView,
+    TrendReportView,
     WorkloadReportView,
 )
 from apps.transactions.views import (
@@ -165,6 +173,14 @@ urlpatterns = [
         ObservationActionView.as_view(),
         name="observation-action",
     ),
+    path("installments/", InstallmentListView.as_view(), name="installment-list"),
+    path("installments/<uuid:pk>/", InstallmentDetailView.as_view(), name="installment-detail"),
+    path(
+        "transactions/<uuid:pk>/installments/",
+        InstallmentCreateView.as_view(),
+        name="installment-new",
+    ),
+    path("statements/", StatementListView.as_view(), name="statement-list"),
     path("reconciliation/", MatchQueueView.as_view(), name="match-queue"),
     path("reconciliation/link/", MatchLinkView.as_view(), name="match-link"),
     path("reconciliation/<uuid:pk>/", MatchDetailView.as_view(), name="match-detail"),
@@ -189,6 +205,7 @@ urlpatterns = [
         name="match-action",
     ),
     path("reports/monthly/", OverviewReportView.as_view(), name="report-overview"),
+    path("reports/trend/", TrendReportView.as_view(), name="report-trend"),
     path("reports/categories/", SpendingReportView.as_view(), name="report-categories"),
     path("reports/merchants/", MerchantReportView.as_view(), name="report-merchants"),
     path("reports/accounts/", AccountReportView.as_view(), name="report-accounts"),
@@ -227,6 +244,18 @@ urlpatterns = [
     ),
     path("categories/new/", setup, {"kind": "category"}, name="category-new"),
     path("categories/<uuid:pk>/edit/", setup, {"kind": "category"}, name="category-edit"),
+    path(
+        "categories/<uuid:pk>/archive/",
+        CategoryArchiveView.as_view(),
+        {"is_active": False},
+        name="category-archive",
+    ),
+    path(
+        "categories/<uuid:pk>/restore/",
+        CategoryArchiveView.as_view(),
+        {"is_active": True},
+        name="category-restore",
+    ),
     path("categories/", CategoryListView.as_view(), name="category-list"),
     path("rules/", CategoryRuleListView.as_view(), name="category-rule-list"),
     path("account/security/", AccountSecurityView.as_view(), name="account-security"),
