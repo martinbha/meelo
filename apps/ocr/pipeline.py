@@ -17,7 +17,14 @@ from apps.parsing.institutions import build_institution_parsers
 from apps.parsing.registry import ParserRegistry, ParserSelection
 from apps.processing.models import SourceDocument
 
-from .contracts import BoundingBox, EngineMetadata, OcrConfiguration, OcrEngine, OcrError
+from .contracts import (
+    BoundingBox,
+    EngineMetadata,
+    OcrConfiguration,
+    OcrEngine,
+    OcrError,
+    OcrRunResult,
+)
 from .execution import ClassifiedOcrError, OcrResourceLimits, run_engine_bounded
 from .matching import MatchStatus, TokenCandidate, match_engine_tokens
 from .models import OcrRun, OcrToken
@@ -67,6 +74,18 @@ def _safe_engine_metadata(engine: OcrEngine) -> EngineMetadata:
         return engine.metadata
     except OcrError:
         return EngineMetadata(engine.engine_name, "unavailable")
+
+
+def on_source_image(result: OcrRunResult, settings: PreprocessingSettings) -> OcrRunResult:
+    """The same reading, with every box placed on the image the person uploaded."""
+
+    return replace(
+        result,
+        tokens=tuple(
+            replace(token, bounding_box=settings.to_source(token.bounding_box))
+            for token in result.tokens
+        ),
+    )
 
 
 def _run_candidates(run: OcrRun, data_key: bytes) -> tuple[TokenCandidate, ...]:
@@ -293,6 +312,7 @@ def orchestrate_document_ocr(
                     timeout_seconds=engine_timeout_seconds,
                     limits=resource_limits,
                 )
+                result = on_source_image(result, preprocessing_settings)
             except ClassifiedOcrError as exc:
                 failures.append(exc)
                 metadata = _safe_engine_metadata(plan.engine)

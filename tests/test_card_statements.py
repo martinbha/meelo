@@ -6,6 +6,7 @@ real path: worker, parser registry, import, review and page.
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -123,6 +124,11 @@ def test_a_statement_is_kept_apart_from_its_purchases(
     assert row.transaction_type_guess == "purchase"
     amount = row.read_field("amount_encrypted", key=key_of(owner))
     assert amount == f"{line.amount_minor}:KRW"
+    # Recognition ran on a copy twice the size; the stored box is on the original.
+    region = json.loads(row.read_field("source_region_json_encrypted", key=key_of(owner)))
+    line_tokens = [token.bounding_box for token in case.tokens if token.bounding_box.top == 380]
+    assert region["left"] == min(box.left for box in line_tokens) // 2
+    assert region["top"] == 190
     assert "card statement" in (
         client.get(reverse("observation-review", args=[document.pk])).content.decode()
     )
