@@ -9,7 +9,6 @@ from apps.reconciliation.matching import (
     STRONG_MATCH_SCORE,
     InstallmentSettlement,
     classify_card_charge,
-    classify_charge,
     is_card_issuer_counterparty,
     match_credit_card_settlement,
     match_debit_card_to_bank,
@@ -214,11 +213,28 @@ def test_negative_settlement_inputs_are_rejected() -> None:
         summarize_settlement(statement_minor=100, payments=[-1])
 
 
-def test_fees_and_interest_are_classified_apart_from_purchases() -> None:
-    assert classify_charge("연회비") == "fee"
-    assert classify_charge("할부수수료") == "interest"
-    assert classify_charge("이자") == "interest"
-    assert classify_charge("스타벅스") is None
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("연회비", "fee"),
+        ("연체료", "fee"),
+        ("LATE FEE", "fee"),
+        ("할부수수료", "interest"),
+        ("할부이자", "interest"),
+        ("이자", "interest"),
+        ("스타벅스", None),
+        # Shops whose names contain the words.
+        ("Corner Coffee", None),
+        ("이자카야 하나", None),
+    ],
+)
+def test_fees_and_interest_are_classified_apart_from_purchases(
+    label: str, expected: str | None
+) -> None:
+    classification = classify_card_charge(label=label)
+
+    assert classification.transaction_type == expected
+    assert classification.needs_review is False
 
 
 def test_card_charges_use_counterparty_and_label_markers() -> None:

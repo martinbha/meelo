@@ -11,6 +11,7 @@ candidate for review rather than a link.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -58,8 +59,10 @@ CARD_ISSUER_MARKERS = (
 )
 
 #: Labels that mark a fee or interest charge, which stay separate expenses.
-FEE_MARKERS = ("수수료", "연회비", "연체료", "late fee", "fee")
-INTEREST_MARKERS = ("이자", "이자율", "interest", "할부수수료")
+#: Whole words only. Merchant names contain these as fragments: "coffee" holds
+#: "fee", and 이자카야 (a bar) starts with the word for interest.
+FEE_PATTERN = re.compile(r"수수료|연회비|연체료|\bfees?\b", re.IGNORECASE)
+INTEREST_PATTERN = re.compile(r"이자(?:율|\b)|할부\s*수수료|\binterest\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +124,7 @@ def match_statement_membership(
         and purchase.occurred_at is not None
         and period_start <= purchase.occurred_at <= period_end
         and purchase.direction == ImportedObservation.Direction.DEBIT
+        and purchase.currency == statement.currency
         and purchase.amount_minor is not None
     ]
     eligible.sort(key=lambda item: (item.occurred_at, str(item.observation_id)))
@@ -196,37 +200,16 @@ class ChargeClassification:
 
 
 def classify_card_charge(*, counterparty: str = "", label: str = "") -> ChargeClassification:
-    """Classify card charges only when their combined markers are unambiguous."""
+    """Tell a card's own charges from purchases, and say when the text says both."""
 
-    text = " ".join(part for part in (counterparty, label) if part)
-    lowered = text.casefold()
-    interest_matches = [marker for marker in INTEREST_MARKERS if marker.casefold() in lowered]
-    fee_matches = [marker for marker in FEE_MARKERS if marker.casefold() in lowered]
-    # ``할부수수료`` is a specific interest label containing the generic Korean
-    # word for fee; that overlap is not ambiguity.
-    fee_matches = [
-        marker
-        for marker in fee_matches
-        if not any(marker.casefold() in interest.casefold() for interest in interest_matches)
-    ]
-    fee = bool(fee_matches)
-    interest = bool(interest_matches)
+    text = f"{counterparty} {label}"
+    interest = bool(INTEREST_PATTERN.search(text))
+    # ``할부수수료`` is an interest label that contains the word for fee; that
+    # overlap is not ambiguity.
+    fee = bool(FEE_PATTERN.search(INTEREST_PATTERN.sub(" ", text)))
     if fee == interest:
-        return ChargeClassification(transaction_type=None, needs_review=bool(text))
-    return ChargeClassification(
-        transaction_type="interest" if interest else "fee",
-        needs_review=False,
-    )
-
-
-def classify_charge(merchant: str) -> str | None:
-    """Tell a fee or interest charge from ordinary spending.
-
-    Fees and interest are real expenses and must stay reportable as such, so
-    they are never folded into the settlement they arrive with.
-    """
-
-    return classify_card_charge(label=merchant).transaction_type
+        return ChargeClassification(transaction_type=None, needs_review=fee)
+    return ChargeClassification("interest" if interest else "fee", needs_review=False)
 
 
 def match_debit_card_to_bank(
