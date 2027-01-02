@@ -31,13 +31,13 @@ from apps.reconciliation.models import ReconciliationMatch
 from apps.reconciliation.refunds import confirm_refund_match, propose_refund_matches
 from apps.reconciliation.services import (
     confirm_duplicate_match,
-    confirm_match,
     decrypt_match_features,
     facts_from,
     record_duplicate_candidates,
     record_proposals,
     reject_match,
 )
+from apps.reconciliation.shared_events import confirm_shared_event
 from apps.reconciliation.transfers import confirm_internal_transfer, propose_internal_transfers
 from apps.transactions.classification import (
     is_income,
@@ -91,7 +91,12 @@ def build_world(scenario: ReconciliationScenario, user: Any) -> dict[str, Any]:
     # database production uses.
     prefix = f"s{abs(hash(scenario.name)) % 10_000:04d}"
     accounts = {
-        name: make_account(user, name_blind_index=f"{prefix}-{name}") for name in scenario.accounts
+        name: make_account(
+            user,
+            name_blind_index=f"{prefix}-{name}",
+            account_type="credit_card_liability" if name == "card" else "checking",
+        )
+        for name in scenario.accounts
     }
     rows: dict[str, ImportedObservation] = {}
     for index, document in enumerate(scenario.documents):
@@ -217,7 +222,7 @@ def resolve(scenario: ReconciliationScenario, world: dict[str, Any], user: Any) 
         elif match.match_type == ReconciliationMatch.MatchType.REFUND_MATCH:
             confirm_refund_match(match.pk, user=user, data_key=KEY)
         else:
-            confirm_match(match.pk, user=user)
+            confirm_shared_event(match.pk, user=user, data_key=KEY)
 
 
 def accept_rows(scenario: ReconciliationScenario, world: dict[str, Any], user: Any) -> None:

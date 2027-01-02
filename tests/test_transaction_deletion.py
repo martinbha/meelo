@@ -44,7 +44,7 @@ from apps.parsing.contracts import (
 )
 from apps.parsing.registry import ParserSelection
 from apps.reconciliation.models import ReconciliationMatch
-from apps.reconciliation.services import confirm_match, record_match, unlink_match
+from apps.reconciliation.services import record_match, resolve_match, unlink_match
 from apps.reconciliation.transfers import confirm_internal_transfer
 from apps.reports.spending import monthly_spending, reportable_transactions
 from apps.transactions.deletion import DeletionNotConfirmedError, delete_transaction
@@ -501,7 +501,8 @@ def test_deleting_a_canonical_event_rejects_confirmed_future_match_types(
         features=("exact_amount",),
         data_key=data_key,
     )
-    confirm_match(match.pk, user=owner)
+    # Confirmed before confirming also recorded the money, so only one row is linked.
+    resolve_match(match, ReconciliationMatch.Status.CONFIRMED, user=owner)
 
     delete_transaction(transaction.pk, user=owner, confirmed=True, data_key=data_key)
 

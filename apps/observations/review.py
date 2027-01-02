@@ -475,6 +475,7 @@ def accept_observation(
     user: Any,
     data_key: bytes,
     financial_account: FinancialAccount | None = None,
+    transfer_account: FinancialAccount | None = None,
     transaction_type: str | None = None,
     post: bool = False,
     confirmed: bool = False,
@@ -549,6 +550,7 @@ def accept_observation(
         currency=amount.resolved_currency.code,
         transaction_type=resolved_type,
         financial_account=account,
+        transfer_account=_owned(FinancialAccount, transfer_account, user, "other account"),
         payment_instrument=observation.payment_instrument_guess,
         category=observation.category_guess,
         # A guess carried over from the parser is recorded as one, so a report

@@ -196,6 +196,40 @@ def resolve_match(match: ReconciliationMatch, status: str, *, user: Any) -> None
     match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
 
 
+def dismiss_competing_matches(
+    confirmed: ReconciliationMatch, rows: Sequence[ImportedObservation], *, user: Any
+) -> list[ReconciliationMatch]:
+    """Close the other pairings of rows that now have their answer.
+
+    Left open, each would offer to record the same money a second time.
+    """
+
+    ids = [row.pk for row in rows]
+    competing = list(
+        ReconciliationMatch.objects.select_for_update()
+        .filter(
+            user_id=user.pk,
+            match_type=confirmed.match_type,
+            status=ReconciliationMatch.Status.PROPOSED,
+        )
+        .filter(Q(left_observation_id__in=ids) | Q(right_observation_id__in=ids))
+        .exclude(pk=confirmed.pk)
+    )
+    for candidate in competing:
+        resolve_match(candidate, ReconciliationMatch.Status.REJECTED, user=user)
+        record_audit_event(
+            user=user,
+            event_type="reconciliation_match_rejected",
+            obj=candidate,
+            metadata={
+                "match_type": candidate.match_type,
+                "score": candidate.match_score,
+                "superseded_by": str(confirmed.pk),
+            },
+        )
+    return competing
+
+
 def split_sides(
     first: ImportedObservation, second: ImportedObservation, *, error: str
 ) -> tuple[ImportedObservation, ImportedObservation]:
@@ -487,61 +521,6 @@ def record_proposals(
 
 
 @db_transaction.atomic
-def record_statement_memberships(
-    *,
-    user: Any,
-    proposals: Iterable[MatchProposal],
-    data_key: bytes | None = None,
-    key_version: int = 1,
-) -> tuple[ReconciliationMatch, ...]:
-    """Persist memberships while allowing one active statement per purchase."""
-    stored: list[ReconciliationMatch] = []
-    for proposal in proposals:
-        if proposal.match_type != ReconciliationMatch.MatchType.STATEMENT_MEMBERSHIP:
-            raise ReconciliationError("Expected only statement membership proposals.")
-        purchase_id = proposal.right_observation_id
-        if (
-            not ImportedObservation.objects.select_for_update()
-            .filter(pk=purchase_id, user_id=user.pk)
-            .exists()
-        ):
-            raise ForbiddenError("The purchase does not belong to the requesting user.")
-        conflict = (
-            ReconciliationMatch.objects.select_for_update()
-            .filter(
-                Q(left_observation_id=purchase_id) | Q(right_observation_id=purchase_id),
-                match_type=ReconciliationMatch.MatchType.STATEMENT_MEMBERSHIP,
-                status__in=(
-                    ReconciliationMatch.Status.PROPOSED,
-                    ReconciliationMatch.Status.CONFIRMED,
-                ),
-            )
-            .exclude(
-                Q(left_observation_id=proposal.left_observation_id)
-                & Q(right_observation_id=proposal.right_observation_id)
-                | Q(left_observation_id=proposal.right_observation_id)
-                & Q(right_observation_id=proposal.left_observation_id)
-            )
-            .exists()
-        )
-        if conflict:
-            raise ConflictError("This purchase already belongs to an active statement.")
-        stored.append(
-            record_match(
-                user=user,
-                left_observation_id=proposal.left_observation_id,
-                right_observation_id=purchase_id,
-                match_type=proposal.match_type,
-                score=proposal.score,
-                features=proposal.features,
-                data_key=data_key,
-                key_version=key_version,
-            )
-        )
-    return tuple(stored)
-
-
-@db_transaction.atomic
 def record_near_duplicates(
     *, user: Any, pairs: Iterable[SimilarPair]
 ) -> tuple[NearDuplicateDocument, ...]:
@@ -663,6 +642,13 @@ def confirm_match(match_id: Any, *, user: Any) -> ReconciliationMatch:
         # separately, which is exactly the double count the match exists to
         # prevent. It goes through apps.reconciliation.transfers instead.
         raise ReconciliationError("Internal transfers are confirmed through the transfer workflow.")
+    if match.match_type in {
+        ReconciliationMatch.MatchType.DEBIT_CARD_BANK_MATCH,
+        ReconciliationMatch.MatchType.CREDIT_CARD_PAYMENT,
+    }:
+        # Confirming only the relationship leaves each row free to be accepted,
+        # and the same money counted twice. See shared_events.
+        raise ReconciliationError("Card pairs are confirmed as one transaction.")
     if match.match_type == ReconciliationMatch.MatchType.REFUND_MATCH:
         # Confirming here would leave the credit row free to be accepted as
         # income, which is the one outcome a refund must never have.

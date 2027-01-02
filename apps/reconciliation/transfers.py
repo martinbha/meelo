@@ -19,6 +19,7 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_transaction
+from django.db.models import Q
 
 from apps.core.audit import record_audit_event
 from apps.core.errors import ConflictError, ForbiddenError
@@ -67,7 +68,11 @@ def propose_internal_transfers(
         canonical_transaction__isnull=True,
         financial_account_guess__isnull=False,
         occurred_at__isnull=False,
-    ).exclude(direction=ImportedObservation.Direction.UNKNOWN)
+    ).exclude(
+        # A payment to a card has its own match, and is not a move between accounts.
+        Q(direction=ImportedObservation.Direction.UNKNOWN)
+        | Q(transaction_type_guess=CanonicalTransaction.TransactionType.CREDIT_CARD_PAYMENT)
+    )
     if start_date is not None:
         queryset = queryset.filter(occurred_at__gte=start_date)
     if end_date is not None:

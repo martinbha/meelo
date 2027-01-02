@@ -1,8 +1,8 @@
 """Reviewing proposed relationships between observations.
 
 Duplicates are compared side by side and merged only when a person picks the
-winning row. Other relationship kinds — settlements, transfers, refunds — are
-confirmed or dismissed without touching either observation.
+winning row. Settlements, debit-card purchases, transfers and refunds are
+recorded as one transaction that both rows point at.
 
 Every proposal arrives with its reasons attached. A score alone would leave a
 reviewer nothing to check but the number, and deferring to the number is the
@@ -23,7 +23,7 @@ from django.views.decorators.cache import never_cache
 from django.views.generic import View
 
 from apps.core.errors import ApplicationError
-from apps.core.key_scope import request_data_key
+from apps.core.key_scope import request_data_key, request_search_key
 from apps.core.ownership import get_owned_object_or_404
 from apps.core.selection_labels import payment_instrument_label
 from apps.observations.review import decrypt_observation
@@ -41,6 +41,7 @@ from .services import (
     reject_match,
     unlink_match,
 )
+from .shared_events import EVENT_TYPES, confirm_shared_event
 from .statements import summarize_statements
 from .transfers import confirm_internal_transfer
 
@@ -196,6 +197,15 @@ class MatchActionView(LoginRequiredMixin, View):
                     post=True,
                 )
                 messages.success(request, "The refund was applied to its purchase category.")
+            elif match.match_type in EVENT_TYPES:
+                confirm_shared_event(
+                    match.pk,
+                    user=request.user,
+                    data_key=request_data_key(request),
+                    key_version=_key_version(request),
+                    search_key=request_search_key(request),
+                )
+                messages.success(request, "Both rows were recorded as one transaction.")
             else:
                 confirm_match(match.pk, user=request.user)
                 messages.success(request, "The match was confirmed.")
