@@ -339,11 +339,12 @@ main form > p {
   margin: 1rem 0 0.5rem;
 }
 
-/* Category tree: each level is indented under its parent. */
-.tree-depth-1 { padding-left: 1.5rem; }
-.tree-depth-2 { padding-left: 3rem; }
-.tree-depth-3 { padding-left: 4.5rem; }
-.tree-depth-4 { padding-left: 6rem; }
+/* Category tree: each level is indented under its parent. Two classes, to win
+   over the padding Bootstrap gives every cell. */
+.table .tree-depth-1 { padding-left: 1.5rem; }
+.table .tree-depth-2 { padding-left: 3rem; }
+.table .tree-depth-3 { padding-left: 4.5rem; }
+.table .tree-depth-4 { padding-left: 6rem; }
 
 /* Status and confidence. The words are always there; the tone only helps the
    eye find the ones that need attention. */
