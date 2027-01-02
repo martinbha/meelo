@@ -34,12 +34,6 @@ from .models import CanonicalTransaction
 from .money import read_money
 
 
-def _data_key(request: HttpRequest) -> bytes:
-    """The requesting user's own key. Manual entry is encrypted like everything else."""
-
-    return request_data_key(request)
-
-
 def _key_version(request: HttpRequest) -> int:
     """The version new envelopes are labelled with: the active key's."""
 
@@ -53,12 +47,12 @@ class ManualTransactionCreateView(LoginRequiredMixin, FormView):  # type: ignore
 
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()
-        kwargs.update(user=self.request.user, data_key=_data_key(self.request))
+        kwargs.update(user=self.request.user, data_key=request_data_key(self.request))
         return kwargs
 
     def form_valid(self, form: ManualTransactionForm) -> HttpResponse:
         form.save(
-            data_key=_data_key(self.request),
+            data_key=request_data_key(self.request),
             blind_index_key=request_search_key(self.request),
             key_version=_key_version(self.request),
         )
@@ -97,13 +91,13 @@ class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore
         kwargs.update(
             user=self.request.user,
             instance=self.instance,
-            data_key=_data_key(self.request),
+            data_key=request_data_key(self.request),
         )
         return kwargs
 
     def form_valid(self, form: ManualTransactionForm) -> HttpResponse:
         form.save(
-            data_key=_data_key(self.request),
+            data_key=request_data_key(self.request),
             blind_index_key=request_search_key(self.request),
             key_version=_key_version(self.request),
         )
@@ -125,7 +119,7 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
             rows = self._drill_down(request, rows)
         transactions = list(rows)
         if transactions:
-            key = _data_key(request)
+            key = request_data_key(request)
             for item in transactions:
                 item.display_merchant = item.read_field("merchant_encrypted", key=key)
                 item.display_amount = read_money(item, "amount_encrypted", data_key=key)
@@ -219,7 +213,7 @@ class TransactionDeleteView(LoginRequiredMixin, View):
                 user=request.user,
                 reason=request.POST.get("reason", ""),
                 confirmed=request.POST.get("confirm") == "yes",
-                data_key=_data_key(request),
+                data_key=request_data_key(request),
                 key_version=_key_version(request),
             )
         except ApplicationError as error:
@@ -246,7 +240,7 @@ class TransactionDetailView(LoginRequiredMixin, View):
 
     def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
         transaction = get_owned_object_or_404(CanonicalTransaction, request.user, pk=pk)
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         return render(
             request,
             self.template_name,

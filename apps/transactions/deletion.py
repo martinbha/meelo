@@ -106,7 +106,7 @@ def delete_transaction(
 
     from apps.observations.models import ImportedObservation
     from apps.reconciliation.models import ReconciliationMatch
-    from apps.reconciliation.services import lock_related_matches
+    from apps.reconciliation.services import lock_related_matches, resolve_match
 
     linked_observation_ids = list(
         ImportedObservation.objects.filter(canonical_transaction_id=transaction_id, user_id=user.pk)
@@ -160,10 +160,7 @@ def delete_transaction(
             or not linked_ids.intersection((match.left_observation_id, match.right_observation_id))
         ):
             continue
-        match.status = ReconciliationMatch.Status.REJECTED
-        match.reviewed_by = user
-        match.reviewed_at = timezone.now()
-        match.save(update_fields=["status", "reviewed_by", "reviewed_at", "updated_at"])
+        resolve_match(match, ReconciliationMatch.Status.REJECTED, user=user)
         record_audit_event(
             user=user,
             event_type="reconciliation_match_unlinked",
