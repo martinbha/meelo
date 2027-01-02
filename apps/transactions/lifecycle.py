@@ -33,8 +33,10 @@ from __future__ import annotations
 from typing import Any
 
 from django.db import transaction as db_transaction
+from django.utils import timezone
 
 from apps.core.audit import record_audit_event
+from apps.core.encrypted_fields import require_encryption_key
 from apps.core.errors import ConflictError, InvalidRequestError
 from apps.ledger.models import LedgerEntry
 
@@ -159,12 +161,42 @@ def transition_transaction_status(
     return transaction
 
 
+def add_note(
+    transaction: CanonicalTransaction,
+    label: str,
+    reason: str,
+    *,
+    data_key: bytes | None,
+    key_version: int,
+) -> None:
+    """Keep a person's reason with the transaction, encrypted like its other notes.
+
+    Never in the audit log: people write merchants and amounts into reasons, and
+    audit metadata is stored readable (specification 23).
+    """
+
+    if not reason.strip():
+        return
+    notes = transaction.read_field("notes_encrypted", key=data_key)
+    line = f"{label} {timezone.localdate()}: {reason.strip()}"
+    updated = f"{notes}\n{line}" if notes else line
+    if data_key is not None:
+        transaction.encrypt_fields(
+            {"notes_encrypted": updated}, key=data_key, key_version=key_version
+        )
+    else:
+        require_encryption_key(data_key, field="notes_encrypted")
+        transaction.notes_encrypted = updated
+
+
 @db_transaction.atomic
 def correct_confirmed_transaction(
     transaction_id: Any,
     *,
     user: Any,
     reason: str,
+    data_key: bytes | None = None,
+    key_version: int = 1,
     **changes: Any,
 ) -> tuple[CanonicalTransaction, tuple[str, ...]]:
     """The named door: change a confirmed transaction and say so.
@@ -220,8 +252,9 @@ def correct_confirmed_transaction(
     for field in changed:
         setattr(transaction, field, changes[field])
     transaction.reviewed_by = user
+    add_note(transaction, "Corrected", reason, data_key=data_key, key_version=key_version)
     transaction.full_clean(validate_constraints=False)
-    transaction.save(update_fields=[*changed, "reviewed_by", "updated_at"])
+    transaction.save(update_fields=[*changed, "notes_encrypted", "reviewed_by", "updated_at"])
 
     record_audit_event(
         user=user,
@@ -230,7 +263,7 @@ def correct_confirmed_transaction(
         # Names, never values. See the docstring.
         metadata={
             "changed_fields": sorted(changed),
-            "reason": reason.strip()[:200],
+            "reason_length": len(reason.strip()),
             "status": transaction.status,
         },
     )

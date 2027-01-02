@@ -269,7 +269,7 @@ def correct_opening_balance(
         metadata={
             "currency": account.currency,
             "transaction_id": str(transaction.pk),
-            "reason": reason.strip()[:200],
+            "reason_length": len(reason.strip()),
         },
     )
     return OpeningBalancePosting(transaction, difference, is_adjustment=True)

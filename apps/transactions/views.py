@@ -31,13 +31,14 @@ from apps.users.forms import PasswordConfirmationForm
 
 from .classification import REFUND_TYPES, SPENDING_TYPES
 from .deletion import delete_transaction
-from .forms import ManualTransactionForm
+from .forms import ManualTransactionForm, TransactionCorrectionForm
 from .history import CATEGORY_SOURCE_LABELS, category_history, ledger_legs
 from .models import CanonicalTransaction
 from .money import read_money
 
 #: Transactions shown per page.
 PAGE_SIZE = 50
+from .lifecycle import correct_confirmed_transaction
 
 
 def _key_version(request: HttpRequest) -> int:
@@ -99,8 +100,8 @@ class ManualTransactionUpdateView(LoginRequiredMixin, FormView):  # type: ignore
             # submission is refused would only waste the person's typing.
             messages.info(
                 request,
-                "Only drafts can be edited. Change the category here, or delete this "
-                "transaction and enter it again.",
+                "Only drafts can be edited. Correct the dates or the category here, or delete "
+                "this transaction and enter it again.",
             )
             return redirect("transaction-detail", pk=self.instance.pk)
         return super().dispatch(request, *args, **kwargs)  # type: ignore[return-value]
@@ -220,6 +221,52 @@ class DraftsConfirmView(LoginRequiredMixin, View):
 
     def post(self, request: HttpRequest) -> HttpResponse:
         data_key, key_version = request_data_key(request), _key_version(request)
+class TransactionCorrectView(LoginRequiredMixin, View):
+    """Change a confirmed transaction's dates, and keep the reason."""
+
+    def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
+        transaction = self._confirmed(request, pk)
+        initial = {"occurred_at": transaction.occurred_at, "posted_at": transaction.posted_at}
+        return self._page(request, transaction, TransactionCorrectionForm(initial=initial))
+
+    def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
+        transaction = self._confirmed(request, pk)
+        form = TransactionCorrectionForm(request.POST)
+        if not form.is_valid():
+            return self._page(request, transaction, form, status=400)
+        _, changed = correct_confirmed_transaction(
+            transaction.pk,
+            user=request.user,
+            data_key=request_data_key(request),
+            key_version=_key_version(request),
+            **form.cleaned_data,
+        )
+        if changed:
+            messages.success(request, "The correction was saved.")
+        else:
+            messages.info(request, "Nothing was changed.")
+        return redirect("transaction-detail", pk=transaction.pk)
+
+    def _confirmed(self, request: HttpRequest, pk: Any) -> CanonicalTransaction:
+        found: CanonicalTransaction = get_owned_object_or_404(
+            CanonicalTransaction,
+            request.user,
+            pk=pk,
+            status=CanonicalTransaction.Status.CONFIRMED,
+        )
+        return found
+
+    def _page(
+        self, request: HttpRequest, transaction: CanonicalTransaction, form: Any, status: int = 200
+    ) -> HttpResponse:
+        return render(
+            request,
+            "transactions/transaction_correct.html",
+            {"transaction": transaction, "form": form},
+            status=status,
+        )
+
+
         confirmed = left = 0
         for draft in owned_queryset(CanonicalTransaction, request.user).filter(
             status=CanonicalTransaction.Status.DRAFT

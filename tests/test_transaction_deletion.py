@@ -319,7 +319,7 @@ def test_deletion_is_audited_with_counts_and_no_amounts(owner: Any, account: Any
 
     event = owner.audit_events.filter(event_type="transaction_deleted").get()
     assert event.metadata["reversal_entry_count"] == 2
-    assert event.metadata["reason"] == "Duplicate of the card row."
+    assert event.metadata["reason_length"] == len("Duplicate of the card row.")
     assert "4200" not in str(event.metadata)
     # Voiding through deletion is recorded as both: the void is the state
     # change, the deletion is what the person asked for.

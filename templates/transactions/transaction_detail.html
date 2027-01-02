@@ -16,7 +16,7 @@
       {% if other_account %}<dt>Other account</dt><dd><a href="{% url 'financial-account-detail' transaction.transfer_account_id %}">{{ other_account }}</a></dd>{% endif %}
       <dt>Category</dt><dd>{{ category }}{% if category_source %} · {{ category_source }}{% endif %}</dd>
       {% if counterparty %}<dt>Counterparty</dt><dd>{{ counterparty }}</dd>{% endif %}
-      {% if notes %}<dt>Notes</dt><dd>{{ notes }}</dd>{% endif %}
+      {% if notes %}<dt>Notes</dt><dd>{{ notes|linebreaksbr }}</dd>{% endif %}
     </dl>
     {% if transaction.status == 'draft' %}
       {% if posting_problem %}
@@ -41,6 +41,8 @@
 
     {% if installment_plan and transaction.status != 'voided' %}
       <p><a href="{% url 'installment-detail' installment_plan.pk %}">Installment plan · {{ installment_plan.months }} months</a></p>
+      {% elif transaction.status == 'confirmed' %}
+        <a href="{% url 'transaction-correct' transaction.pk %}">Correct dates</a> ·
     {% elif installment_form %}
       <details>
         <summary>Paid in installments?</summary>

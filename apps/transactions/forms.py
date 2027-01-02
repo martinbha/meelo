@@ -247,3 +247,28 @@ class ManualTransactionForm(forms.Form):
             blind_index_key=blind_index_key,
             key_version=key_version,
         )
+
+
+class TransactionCorrectionForm(forms.Form):
+    """What may still change once a transaction is posted: when it happened."""
+
+    occurred_at = forms.DateField(
+        label="Date", widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})
+    )
+    posted_at = forms.DateField(
+        label="Posted",
+        required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    reason = forms.CharField(
+        max_length=200, help_text="Kept with the transaction's notes, encrypted."
+    )
+
+    def clean(self) -> dict[str, Any] | None:
+        cleaned = super().clean()
+        if cleaned is None:
+            return cleaned
+        occurred, posted = cleaned.get("occurred_at"), cleaned.get("posted_at")
+        if occurred and posted and posted < occurred:
+            self.add_error("posted_at", "This cannot be before the date it happened.")
+        return cleaned

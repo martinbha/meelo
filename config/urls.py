@@ -74,6 +74,7 @@ from apps.transactions.views import (
     TransactionDeleteView,
     TransactionDetailView,
     TransactionListView,
+    TransactionCorrectView,
 )
 from apps.users.views import (
     AccountSecurityView,
@@ -153,6 +154,11 @@ urlpatterns = [
     path(
         "transactions/<uuid:pk>/edit/",
         ManualTransactionUpdateView.as_view(),
+    path(
+        "transactions/<uuid:pk>/correct/",
+        TransactionCorrectView.as_view(),
+        name="transaction-correct",
+    ),
         name="transaction-edit",
     ),
     path(
