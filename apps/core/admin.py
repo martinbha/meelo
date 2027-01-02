@@ -30,6 +30,40 @@ class OwnerScopedAdminMixin:
         super().save_model(request, obj, form, change)  # type: ignore[misc]
 
 
+class EncryptedRecordAdminMixin(OwnerScopedAdminMixin):
+    """Inspect records whose readable values are encrypted; never create them here.
+
+    A usable account, card, category, rule or transaction needs its owner's key
+    to encrypt its name and its search key to index it. The admin has neither,
+    so a row added here would hold ciphertext somebody typed by hand. The setup
+    pages (/accounts/new/, /instruments/new/, /categories/new/) and the
+    transaction form do it properly. Non-sensitive settings stay editable.
+    """
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: models.Model | None = None
+    ) -> tuple[str, ...]:
+        # Encrypted columns and the indexes derived from them change together,
+        # through the services that hold the keys.
+        derived = (
+            field.name
+            for field in self.model._meta.fields  # type: ignore[attr-defined]
+            if field.name.endswith(("_encrypted", "_blind_index"))
+        )
+        return tuple(
+            dict.fromkeys(
+                (
+                    *super().get_readonly_fields(request, obj),  # type: ignore[misc]
+                    *derived,
+                    *(("user",) if obj is not None else ()),
+                )
+            )
+        )
+
+
 @admin.register(AuditEvent)
 class AuditEventAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     list_display = ("created_at", "event_type", "object_type", "request_id")
