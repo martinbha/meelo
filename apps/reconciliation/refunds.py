@@ -30,6 +30,7 @@ from apps.core.errors import ConflictError, ForbiddenError
 from apps.ledger.rules import PostingRuleAccounts, post_transaction_by_type
 from apps.observations.models import ImportedObservation
 from apps.observations.review import decrypt_observation
+from apps.processing.retention import complete_review
 from apps.transactions.idempotency import REFUND_SOURCE, save_once, source_key_for_revision
 from apps.transactions.invariants import validate_transaction_invariants
 from apps.transactions.models import CanonicalTransaction
@@ -321,6 +322,8 @@ def confirm_refund_match(
             "updated_at",
         ]
     )
+
+    complete_review(refund.source_document_id, user=user)
 
     match.status = ReconciliationMatch.Status.CONFIRMED
     match.reviewed_by = user
