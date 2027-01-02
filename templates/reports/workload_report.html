@@ -90,6 +90,21 @@
     {% endfor %}
   </ul>
 
+  <h2>Money in with no matching purchase</h2>
+  {% if unmatched_refunds %}
+    <p class="field-help">
+      {{ unmatched_refund_count }} incoming row{{ unmatched_refund_count|pluralize }} that no purchase claims. Each could be a refund or income:
+      open it to decide, or <a href="{% url 'match-link' %}">link it to its purchase</a>.
+    </p>
+    <ul class="workload-list">
+      {% for row, label in unmatched_refunds %}
+        <li><a href="{% url 'observation-review' row.source_document_id %}#row-{{ row.row_index }}">{{ label }}</a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty-state">None.</p>
+  {% endif %}
+
   <h2>By screenshot</h2>
   {% if workload.documents %}
     <div class="table-responsive">
