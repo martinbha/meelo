@@ -28,12 +28,13 @@
   <form method="post" hx-boost="false">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Generate the export</button>
+    <button type="submit" class="btn btn-primary">Generate the export</button>
   </form>
 
   <h2>Ready to download</h2>
   {% if exports %}
-    <table class="queue-table">
+    <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">Exports that have not expired</caption>
       <thead>
         <tr>
@@ -59,13 +60,14 @@
               <form method="post" action="{% url 'export-delete' pk=export.pk %}"
                     hx-boost="false">
                 {% csrf_token %}
-                <button type="submit" class="secondary">Delete now</button>
+                <button type="submit" class="btn btn-outline-secondary">Delete now</button>
               </form>
             </td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <p class="empty-state">No exports are waiting. Generate one above.</p>
   {% endif %}

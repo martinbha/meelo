@@ -56,7 +56,7 @@
           </dl>
           {% if is_duplicate %}
             <label class="winner-choice">
-              <input type="radio" name="winner"
+              <input class="form-check-input" type="radio" name="winner"
                      value="{{ candidate.observation.pk }}" required>
               Keep this row
             </label>
@@ -70,12 +70,12 @@
         Choose the row to keep. The other is preserved and linked to it, so both
         screenshots stay traceable.
       </p>
-      <button type="submit">Merge into the selected row</button>
+      <button type="submit" class="btn btn-primary">Merge into the selected row</button>
     {% else %}
       <p class="merge-help">
         Confirming records the relationship. Neither row is merged or removed.
       </p>
-      <button type="submit">Confirm match</button>
+      <button type="submit" class="btn btn-primary">Confirm match</button>
     {% endif %}
   </form>
 
@@ -84,14 +84,14 @@
           action="{% url 'match-action' pk=match.pk action='unlink' %}"
           hx-boost="false">
       {% csrf_token %}
-      <button type="submit" class="secondary">Unlink match</button>
+      <button type="submit" class="btn btn-outline-secondary">Unlink match</button>
     </form>
   {% elif match.status == "proposed" %}
     <form method="post"
           action="{% url 'match-reject' pk=match.pk %}"
           hx-boost="false">
       {% csrf_token %}
-      <button type="submit" class="secondary">Not a match</button>
+      <button type="submit" class="btn btn-outline-secondary">Not a match</button>
     </form>
   {% endif %}
 </section>

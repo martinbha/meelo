@@ -17,13 +17,13 @@
   </nav>
 
   <form method="get" class="report-filters" hx-boost="false">
-    <label>Year <input type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
-    <label>Month <input type="number" name="month" value="{{ month }}" min="1" max="12"></label>
-    <label>From <input type="date" name="start" ></label>
-    <label>To <input type="date" name="end" ></label>
-    <label>Currency <input type="text" name="currency" value="{{ currency }}" size="3"></label>
+    <label>Year <input class="form-control" type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
+    <label>Month <input class="form-control" type="number" name="month" value="{{ month }}" min="1" max="12"></label>
+    <label>From <input class="form-control" type="date" name="start" ></label>
+    <label>To <input class="form-control" type="date" name="end" ></label>
+    <label>Currency <input class="form-control" type="text" name="currency" value="{{ currency }}" size="3"></label>
     <label>Category
-      <select name="category">
+      <select class="form-select" name="category">
         <option value="">All categories</option>
         {% for category in category_options %}
           <option value="{{ category.id }}"
@@ -33,11 +33,12 @@
         {% endfor %}
       </select>
     </label>
-    <button type="submit">Show</button>
+    <button type="submit" class="btn btn-primary">Show</button>
   </form>
 
   {% if breakdown.lines %}
-    <table class="queue-table">
+    <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">Spending by {{ grouping }}, largest first</caption>
       <thead>
         <tr>
@@ -81,6 +82,7 @@
         </tr>
       </tfoot>
     </table>
+    </div>
 
     {% if grouping == 'category' %}
       <p class="merge-help">A category's figures include its subcategories. Only the top level adds up to the total.</p>

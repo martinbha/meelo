@@ -15,20 +15,21 @@
         <legend>Show only</legend>
         {% for option in filter_options %}
           <label>
-            <input type="checkbox" name="filter" value="{{ option.value }}"
+            <input class="form-check-input" type="checkbox" name="filter" value="{{ option.value }}"
                    {% if option.selected %}checked{% endif %}>
             {{ option.label|capfirst }}
             <span class="filter-count">({{ option.count }})</span>
           </label>
         {% endfor %}
       </fieldset>
-      <button type="submit">Apply</button>
+      <button type="submit" class="btn btn-primary">Apply</button>
       <a href="{% url 'review-queue' %}">Clear</a>
     </form>
   </nav>
 
   {% if page.items %}
-    <table class="queue-table">
+    <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">Observations awaiting review, most urgent first</caption>
       <thead>
         <tr>
@@ -67,6 +68,7 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
 
     <nav class="pagination" aria-label="Queue pages">
       {% if page.has_previous %}

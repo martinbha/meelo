@@ -6,7 +6,7 @@
   <p>Each code works once. This is the only time they will be shown.</p>
   <ul>{% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}</ul>
   <form method="get" action="{% url 'account-security' %}">
-    <button type="submit">I have saved these codes</button>
+    <button type="submit" class="btn btn-primary">I have saved these codes</button>
   </form>
 </section>
 {% endblock %}

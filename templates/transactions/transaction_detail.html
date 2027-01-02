@@ -36,15 +36,15 @@
         <form method="post" action="{% url 'installment-new' transaction.pk %}">
           {% csrf_token %}
           {{ installment_form.as_p }}
-          <button type="submit">Track installments</button>
+          <button type="submit" class="btn btn-primary">Track installments</button>
         </form>
       </details>
     {% endif %}
 
     <h2>Ledger entries</h2>
     {% if legs %}
-      <div class="table-scroll">
-        <table class="queue-table">
+      <div class="table-responsive">
+        <table class="table">
           <thead><tr><th scope="col">Account</th><th scope="col">Debit</th><th scope="col">Credit</th></tr></thead>
           <tbody>
             {% for leg in legs %}

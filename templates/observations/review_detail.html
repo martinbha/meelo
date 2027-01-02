@@ -15,7 +15,7 @@
     {% if has_image %}
     <form method="post" action="{% url 'document-reprocess' pk=document.pk %}" hx-boost="false">
       {% csrf_token %}
-      <button type="submit" class="secondary">Re-run OCR</button>
+      <button type="submit" class="btn btn-outline-secondary">Re-run OCR</button>
     </form>
     {% endif %}
 
@@ -33,7 +33,7 @@
           reads the screenshot.
         </p>
         {{ override_form.as_p }}
-        <button type="submit" class="secondary">Save reading</button>
+        <button type="submit" class="btn btn-outline-secondary">Save reading</button>
       </fieldset>
     </form>
   </header>
@@ -82,7 +82,7 @@
             <span class="status-badge status-{{ row.observation.review_status }}">
               {{ row.observation.get_review_status_display }}
             </span>
-            <span class="confidence" title="OCR {{ row.observation.ocr_confidence|floatformat:2 }} · parser {{ row.observation.parser_confidence|floatformat:2 }}">
+            <span class="confidence confidence-{{ row.confidence_level }}" title="OCR {{ row.observation.ocr_confidence|floatformat:2 }} · parser {{ row.observation.parser_confidence|floatformat:2 }}">
               Confidence {{ row.observation.overall_confidence|floatformat:2 }}
             </span>
           </header>
@@ -132,7 +132,7 @@
                     hx-boost="false">
                 {% csrf_token %}
                 {{ row.form.as_p }}
-                <button type="submit">Save correction</button>
+                <button type="submit" class="btn btn-primary">Save correction</button>
               </form>
             </details>
 
@@ -143,25 +143,25 @@
                 {% csrf_token %}
                 {% if row.observation.risk_score >= 80 or row.observation.amount_uncertain %}
                   <label class="confirm-required">
-                    <input type="checkbox" name="confirmed" value="1" required>
+                    <input class="form-check-input" type="checkbox" name="confirmed" value="1" required>
                     This row is low confidence or its amount is disputed — confirm to accept.
                   </label>
                 {% endif %}
                 {% if row.repeat %}
-                  <label class="confirm-required"><input type="checkbox" name="allow_repeat" value="1" required>
+                  <label class="confirm-required"><input class="form-check-input" type="checkbox" name="allow_repeat" value="1" required>
                     Possible duplicate. Check only if this is a separate transaction. Reject the row if it is a duplicate.
                   </label>
                 {% endif %}
                 {% if not row.observation.financial_account_guess_id and not row.observation.payment_instrument_guess_id %}
                   <p>Select an account or card under Correct fields before accepting.</p>
                 {% endif %}
-                <button type="submit">Accept</button>
+                <button type="submit" class="btn btn-primary">Accept</button>
               </form>
               <form method="post"
                     action="{% url 'observation-action' pk=row.observation.pk action='reject' %}"
                     hx-boost="false">
                 {% csrf_token %}
-                <button type="submit" class="destructive">Reject</button>
+                <button type="submit" class="btn btn-outline-danger">Reject</button>
               </form>
             </div>
           {% elif row.observation.merged_into_id %}

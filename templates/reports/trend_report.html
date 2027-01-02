@@ -14,21 +14,21 @@
   </nav>
 
   <form method="get" class="report-filters" hx-boost="false">
-    <label>Year <input type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
-    <label>Month <input type="number" name="month" value="{{ month }}" min="1" max="12"></label>
+    <label>Year <input class="form-control" type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
+    <label>Month <input class="form-control" type="number" name="month" value="{{ month }}" min="1" max="12"></label>
     <label>Months
-      <select name="months">
+      <select class="form-select" name="months">
         {% for option in month_options %}
           <option value="{{ option }}" {% if option == months %}selected{% endif %}>{{ option }}</option>
         {% endfor %}
       </select>
     </label>
-    <label>Currency <input type="text" name="currency" value="{{ currency }}" size="3"></label>
-    <button type="submit">Show</button>
+    <label>Currency <input class="form-control" type="text" name="currency" value="{{ currency }}" size="3"></label>
+    <button type="submit" class="btn btn-primary">Show</button>
   </form>
 
-  <div class="table-scroll">
-    <table class="queue-table">
+  <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">Income, net spending and the difference for each month</caption>
       <thead>
         <tr>

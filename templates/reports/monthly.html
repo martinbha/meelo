@@ -2,11 +2,13 @@
   <h2>Monthly comparison</h2>
   <p>Net spending in {{ previous_month|date:"F Y" }} was {{ previous_net.format }}. Change this month was {{ change.format }}.</p>
   <h2>Spending by category</h2>
-  <table><thead><tr><th>Category</th><th>Transactions</th><th>Net spending</th></tr></thead>
+  <div class="table-responsive">
+  <table class="table"><thead><tr><th>Category</th><th>Transactions</th><th>Net spending</th></tr></thead>
     <tbody>{% for line, amount in category_totals %}
       <tr><th><a href="{% url 'transaction-list' %}?category={{ line.key|default:'none' }}&amp;direct=1&amp;month={{ start|date:'Y-m' }}&amp;currency={{ currency|urlencode }}">{{ line.label }}</a></th><td>{{ line.transaction_count }}</td><td>{{ amount.format }}</td></tr>
     {% empty %}<tr><td colspan="3">No spending recorded.</td></tr>{% endfor %}</tbody>
   </table>
+  </div>
   <h2>Spending by card</h2>
   {% for line, amount in card_totals %}<p>{{ line.label }} · {{ amount.format }}</p>{% empty %}<p>No card activity.</p>{% endfor %}
   <h2>Category budgets</h2>

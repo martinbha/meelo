@@ -22,7 +22,8 @@
   </nav>
 
   {% if rows %}
-    <table class="queue-table">
+    <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">Proposed matches, strongest first</caption>
       <thead>
         <tr>
@@ -59,6 +60,7 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
     {% if page.has_other_pages %}
       <nav class="pagination" aria-label="Candidate pages">
         {% if page.has_previous %}

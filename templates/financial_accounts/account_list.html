@@ -10,7 +10,8 @@
     </p>
     <p><a href="{% url 'financial-account-new' %}">Add account</a></p>
     {% if rows %}
-      <table>
+      <div class="table-responsive">
+      <table class="table">
         <thead>
           <tr><th>Account</th><th>Institution</th><th>Type</th><th>Balance</th></tr>
         </thead>
@@ -29,6 +30,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     {% else %}
       <p>No accounts yet.</p>
     {% endif %}

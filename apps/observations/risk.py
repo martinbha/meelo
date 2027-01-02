@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 
 #: Confidence at or below which a row counts as low confidence.
 LOW_CONFIDENCE_THRESHOLD = 0.7
+#: Confidence at or above which nothing about the reading itself is in doubt.
+HIGH_CONFIDENCE_THRESHOLD = 0.9
 
 #: Risk contributed by each parser flag.
 FLAG_RISK: Mapping[str, int] = {
@@ -65,6 +67,14 @@ def score_flags(
     highest = max(score for score, _ in scored)
     reasons = tuple(reason for _, reason in sorted(scored, key=lambda item: (-item[0], item[1])))
     return highest, reasons
+
+
+def confidence_level(confidence: float) -> str:
+    """Low, medium or high: the three levels every confidence marker uses."""
+
+    if confidence <= LOW_CONFIDENCE_THRESHOLD:
+        return "low"
+    return "high" if confidence >= HIGH_CONFIDENCE_THRESHOLD else "medium"
 
 
 def projections(flags: Sequence[str]) -> dict[str, bool]:

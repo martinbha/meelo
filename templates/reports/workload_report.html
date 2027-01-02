@@ -92,7 +92,8 @@
 
   <h2>By screenshot</h2>
   {% if workload.documents %}
-    <table class="queue-table">
+    <div class="table-responsive">
+    <table class="table">
       <caption class="visually-hidden">Screenshots with work outstanding first</caption>
       <thead>
         <tr>
@@ -123,6 +124,7 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <p class="empty-state">No screenshots have produced rows yet.</p>
   {% endif %}

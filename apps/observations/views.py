@@ -51,6 +51,7 @@ from .review import (
     merge_observations,
     reject_observation,
 )
+from .risk import confidence_level
 
 
 def _data_key(request: HttpRequest) -> bytes:
@@ -124,6 +125,7 @@ class ObservationReviewView(LoginRequiredMixin, View):
                 {
                     "observation": observation,
                     "values": decrypted,
+                    "confidence_level": confidence_level(observation.overall_confidence),
                     "repeat": possible_repeat(observation, decrypted.amount, data_key),
                     "region": _region(decrypted.source_region),
                     "financial_account_label": (

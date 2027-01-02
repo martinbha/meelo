@@ -18,12 +18,12 @@
   </nav>
 
   <form method="get" class="report-filters" hx-boost="false">
-    <label>Year <input type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
-    <label>Month <input type="number" name="month" value="{{ month }}" min="1" max="12"></label>
-    <label>From <input type="date" name="start" ></label>
-    <label>To <input type="date" name="end" ></label>
-    <label>Currency <input type="text" name="currency" value="{{ currency }}" size="3"></label>
-    <button type="submit">Show</button>
+    <label>Year <input class="form-control" type="number" name="year" value="{{ year }}" min="2000" max="2100"></label>
+    <label>Month <input class="form-control" type="number" name="month" value="{{ month }}" min="1" max="12"></label>
+    <label>From <input class="form-control" type="date" name="start" ></label>
+    <label>To <input class="form-control" type="date" name="end" ></label>
+    <label>Currency <input class="form-control" type="text" name="currency" value="{{ currency }}" size="3"></label>
+    <button type="submit" class="btn btn-primary">Show</button>
   </form>
 
   <dl class="overview-headline">
@@ -34,7 +34,8 @@
 
   {% include "reports/monthly.html" %}
   <h2>Period details</h2>
-  <table class="queue-table">
+  <div class="table-responsive">
+  <table class="table">
     <caption class="visually-hidden">
       Every figure in the period. Rows marked as context are deliberately not
       part of net spending.
@@ -61,6 +62,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 
   <p class="merge-help">
     {{ overview.excluded_minor|money:currency }} moved during this period without being earned
