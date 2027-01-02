@@ -71,6 +71,9 @@ CORRECTABLE_FIELDS = frozenset(
     }
 )
 
+#: Longest plan tracked. A larger number on a screen is a misread.
+MAXIMUM_INSTALLMENT_MONTHS = 60
+
 #: Order corrections are applied in. Currency comes before the amount so an
 #: amount corrected in the same request is encoded in the corrected currency.
 CORRECTION_ORDER = (
@@ -426,6 +429,21 @@ def _link_accepted(
     )
 
 
+def _start_installment_plan(
+    observation: ImportedObservation, canonical: CanonicalTransaction, *, user: Any
+) -> None:
+    """Track a credit-card purchase the screen said was split over months.
+
+    Imported here because reconciliation depends on this module.
+    """
+
+    from apps.reconciliation.installments import can_have_plan, create_plan
+
+    months = observation.installment_months or 1
+    if months > 1 and can_have_plan(canonical):
+        create_plan(canonical.pk, user=user, months=min(months, MAXIMUM_INSTALLMENT_MONTHS))
+
+
 def _acceptance_key(observation: ImportedObservation) -> str:
     """The idempotency key for this acceptance cycle.
 
@@ -591,6 +609,9 @@ def accept_observation(
         post_transaction_by_type(
             canonical, ledger_accounts, data_key=data_key, key_version=key_version
         )
+
+    if created:
+        _start_installment_plan(observation, canonical, user=user)
 
     _link_accepted(observation, canonical, user=user)
     complete_review(observation.source_document_id, user=user)
