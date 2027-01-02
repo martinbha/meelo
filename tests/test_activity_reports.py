@@ -9,11 +9,8 @@ is a figure a person goes looking for.
 
 from __future__ import annotations
 
-import base64
-import os
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,7 +19,7 @@ from django.test import Client
 from django.urls import reverse
 
 from apps.core.crypto import encrypt_model_field
-from apps.core.key_management import get_user_data_key, provision_user_data_key
+from apps.core.key_management import provision_user_data_key
 from apps.instruments.models import PaymentInstrument
 from apps.observations.review import accept_observation, merge_observations
 from apps.observations.services import import_parser_selection
@@ -46,26 +43,10 @@ AUGUST = month_bounds(2026, 8)
 
 
 @pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    settings.DOCUMENT_TMP_ROOT = str(tmp_path / "documents")
-    return key
-
-
-@pytest.fixture
 def owner(master_key: bytes) -> Any:
     user = make_user(email="activity-owner@example.com")
     provision_user_data_key(user=user, actor=user, master_key=master_key)
     return user
-
-
-@pytest.fixture
-def data_key(owner: Any, master_key: bytes) -> bytes:
-    return get_user_data_key(user=owner, actor=owner, master_key=master_key)
 
 
 @pytest.fixture

@@ -7,11 +7,9 @@ the file disappears on a timer, and nobody else can reach it.
 
 from __future__ import annotations
 
-import base64
 import csv
 import io
 import json
-import os
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,7 +23,7 @@ from django.utils import timezone
 from apps.categorization.models import Category
 from apps.core.crypto import encrypt_model_field
 from apps.core.errors import ConflictError, ForbiddenError
-from apps.core.key_management import get_user_data_key, provision_user_data_key
+from apps.core.key_management import provision_user_data_key
 from apps.core.models import AuditEvent
 from apps.reports.exports import (
     ARCHIVE_FORMAT,
@@ -64,27 +62,12 @@ def export_paths(tmp_path: Path, settings: Any) -> Path:
 
 
 @pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
-
-
-@pytest.fixture
 def owner(master_key: bytes, export_paths: Path) -> Any:
     user = make_user(email="export-owner@example.com")
     provision_user_data_key(user=user, actor=user, master_key=master_key)
     user.last_login = timezone.now()
     user.save(update_fields=["last_login"])
     return user
-
-
-@pytest.fixture
-def data_key(owner: Any, master_key: bytes) -> bytes:
-    return get_user_data_key(user=owner, actor=owner, master_key=master_key)
 
 
 @pytest.fixture

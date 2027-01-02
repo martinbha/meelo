@@ -7,10 +7,8 @@ every count to somewhere a user can act, and to never counting anybody else's.
 
 from __future__ import annotations
 
-import base64
 import os
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -30,17 +28,6 @@ from tests.factories import make_document, make_ocr_run, make_user
 pytestmark = pytest.mark.django_db
 
 _Status = ImportedObservation.ReviewStatus
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    settings.DOCUMENT_TMP_ROOT = str(tmp_path / "documents")
-    return key
 
 
 @pytest.fixture

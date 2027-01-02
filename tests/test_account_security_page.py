@@ -14,9 +14,7 @@ them on a page would make that assumption false everywhere at once.
 from __future__ import annotations
 
 import base64
-import os
 from datetime import date, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -38,16 +36,6 @@ pytestmark = pytest.mark.django_db
 
 PASSWORD = "security-page-password"
 MERCHANT = "스타벅스 강남점"
-
-
-@pytest.fixture
-def master_key(tmp_path: Path, settings: Any) -> bytes:
-    key = os.urandom(32)
-    path = tmp_path / "master.key"
-    path.write_text(base64.urlsafe_b64encode(key).decode(), encoding="ascii")
-    path.chmod(0o600)
-    settings.FIELD_ENCRYPTION_MASTER_KEY_FILE = str(path)
-    return key
 
 
 @pytest.fixture
