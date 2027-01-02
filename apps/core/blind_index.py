@@ -23,10 +23,9 @@ Three properties follow, and each is tested:
   a reindex can find the old ones without holding either key, and a query
   during a rotation can look for both at once (#168).
 
-The key itself is derived from the user's data key and never stored — see
-:func:`apps.core.key_management.derive_blind_index_key`. It is a secret of the
-same standing as the encryption key, and anything derived from it is treated the
-same way.
+The key itself is derived from the *master* key, separately from the user's data
+key — see :func:`apps.core.key_management.derive_search_key` — and is only ever
+stored wrapped. It is a secret of the same standing as the encryption key.
 """
 
 from __future__ import annotations
