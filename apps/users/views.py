@@ -1,7 +1,7 @@
 import base64
 from datetime import timedelta
 from hashlib import sha256
-from typing import cast
+from typing import Any, cast
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -41,6 +41,15 @@ from .security import security_overview
 from .sessions import revoke_all_sessions, revoke_other_sessions, revoke_session
 
 
+def _client(request: HttpRequest) -> dict[str, Any]:
+    """Who made this request, for the audit log to hash."""
+
+    return {
+        "ip_address": client_ip(request),
+        "user_agent": request.META.get("HTTP_USER_AGENT"),
+    }
+
+
 class UserLoginView(LoginView):
     authentication_form = EmailAuthenticationForm
     template_name = "registration/login.html"
@@ -52,8 +61,7 @@ class UserLoginView(LoginView):
             user=self.request.user,
             event_type="login_success",
             metadata={"method": "password"},
-            ip_address=client_ip(self.request),
-            user_agent=self.request.META.get("HTTP_USER_AGENT"),
+            **_client(self.request),
         )
         if TOTPDevice.objects.filter(user=self.request.user, confirmed=True).exists():
             return redirect("two-factor-verify")
@@ -67,8 +75,7 @@ class UserLoginView(LoginView):
                 user=user,
                 event_type="login_failure",
                 metadata={"method": "password"},
-                ip_address=client_ip(self.request),
-                user_agent=self.request.META.get("HTTP_USER_AGENT"),
+                **_client(self.request),
             )
         return super().form_invalid(form)
 
@@ -81,8 +88,7 @@ class UserLogoutView(LogoutView):
             record_audit_event(
                 user=request.user,
                 event_type="logout",
-                ip_address=client_ip(request),
-                user_agent=request.META.get("HTTP_USER_AGENT"),
+                **_client(request),
             )
         return super().post(request, *args, **kwargs)
 
@@ -97,8 +103,7 @@ class UserPasswordChangeView(LoginRequiredMixin, PasswordChangeView):
             user=self.request.user,
             event_type="password_changed",
             metadata={"method": "authenticated_change"},
-            ip_address=client_ip(self.request),
-            user_agent=self.request.META.get("HTTP_USER_AGENT"),
+            **_client(self.request),
         )
         revoke_all_sessions(user=cast(User, self.request.user))
         self.request.session.flush()
@@ -116,8 +121,7 @@ class UserPasswordResetConfirmView(PasswordResetConfirmView):
             user=user,
             event_type="password_changed",
             metadata={"method": "reset_token"},
-            ip_address=client_ip(self.request),
-            user_agent=self.request.META.get("HTTP_USER_AGENT"),
+            **_client(self.request),
         )
         revoke_all_sessions(user=user)
         return response
@@ -277,19 +281,16 @@ class TwoFactorVerifyView(LoginRequiredMixin, View):
                 if verified and device is not None:
                     authenticated_device = verified_device or device
                     attempt.failure_count = 0
-                    attempt.expires_at = now + timedelta(seconds=self.lock_seconds)
-                    attempt.save(update_fields=("failure_count", "expires_at", "updated_at"))
                 else:
                     attempt.failure_count += 1
-                    attempt.expires_at = now + timedelta(seconds=self.lock_seconds)
-                    attempt.save(update_fields=("failure_count", "expires_at", "updated_at"))
                     record_audit_event(
                         user=user,
                         event_type="two_factor_failure",
                         metadata={"method": "otp"},
-                        ip_address=client_ip(request),
-                        user_agent=request.META.get("HTTP_USER_AGENT"),
+                        **_client(request),
                     )
+                attempt.expires_at = now + timedelta(seconds=self.lock_seconds)
+                attempt.save(update_fields=("failure_count", "expires_at", "updated_at"))
 
         if throttled:
             return render(

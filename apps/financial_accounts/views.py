@@ -16,10 +16,6 @@ from apps.ledger.balances import financial_account_balances
 from .models import FinancialAccount
 
 
-def _data_key(request: HttpRequest) -> bytes:
-    return request_data_key(request)
-
-
 def _readable(account: FinancialAccount, data_key: bytes) -> dict[str, Any]:
     """One account with its encrypted fields opened for the person who owns it."""
 
@@ -36,7 +32,7 @@ class FinancialAccountListView(LoginRequiredMixin, View):
     template_name = "financial_accounts/account_list.html"
 
     def get(self, request: HttpRequest) -> HttpResponse:
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         balances = financial_account_balances(request.user, data_key=data_key)
         rows = []
         for account in owned_queryset(FinancialAccount, request.user):
@@ -51,7 +47,7 @@ class FinancialAccountDetailView(LoginRequiredMixin, View):
 
     def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
         account = get_owned_object_or_404(FinancialAccount, request.user, pk=pk)
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         context = _readable(account, data_key)
         context["balances"] = financial_account_balances(request.user, data_key=data_key).get(
             account.pk, {}

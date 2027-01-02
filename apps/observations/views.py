@@ -54,10 +54,6 @@ from .review import (
 from .risk import confidence_level
 
 
-def _data_key(request: HttpRequest) -> bytes:
-    return request_data_key(request)
-
-
 def _positive_int(value: str | None, *, default: int) -> int:
     """Read a query-string integer, falling back rather than erroring."""
 
@@ -112,7 +108,7 @@ class ObservationReviewView(LoginRequiredMixin, View):
 
     def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
         document = get_owned_object_or_404(SourceDocument, request.user, pk=pk)
-        data_key = _data_key(request)
+        data_key = request_data_key(request)
         rows = []
         for observation in (
             owned_queryset(ImportedObservation, request.user)
@@ -223,7 +219,7 @@ class DocumentImageView(LoginRequiredMixin, View):
         if document.mime_type not in ALLOWED_UPLOAD_TYPES:
             raise Http404
         try:
-            image = read_source(document, data_key=_data_key(request))
+            image = read_source(document, data_key=request_data_key(request))
         except SourceUnavailableError as exc:
             raise Http404 from exc
         response = HttpResponse(image, content_type=document.mime_type)
@@ -273,7 +269,7 @@ class ObservationActionView(LoginRequiredMixin, View):
         correct_observation(
             observation.pk,
             user=request.user,
-            data_key=_data_key(request),
+            data_key=request_data_key(request),
             key_version=_key_version(request),
             corrections=corrections,
             search_key=request_search_key(request) if "merchant" in corrections else None,
@@ -288,7 +284,7 @@ class ObservationActionView(LoginRequiredMixin, View):
         accept_observation(
             observation.pk,
             user=request.user,
-            data_key=_data_key(request),
+            data_key=request_data_key(request),
             key_version=_key_version(request),
             financial_account=form.cleaned_data.get("financial_account"),
             transaction_type=form.cleaned_data.get("transaction_type") or None,
@@ -357,7 +353,7 @@ class DocumentReprocessView(LoginRequiredMixin, View):
     def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
         document = get_owned_object_or_404(SourceDocument, request.user, pk=pk)
         try:
-            request_reprocess(document.pk, user=request.user, data_key=_data_key(request))
+            request_reprocess(document.pk, user=request.user, data_key=request_data_key(request))
         except ApplicationError as error:
             messages.error(request, error.public_message)
         else:
