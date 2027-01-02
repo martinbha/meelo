@@ -205,7 +205,8 @@ def test_an_edited_audit_entry_is_reported(owner: Any, client: Any) -> None:
     call_command("verify_audit_log", stdout=output)
     assert "intact" in output.getvalue()
 
-    AuditEvent.objects.filter(user=owner).order_by("created_at").first().delete()
+    oldest = AuditEvent.objects.filter(user=owner).order_by("created_at", "id")[0]
+    oldest.delete()
     assert check().startswith("The audit log is intact")  # An expired start is allowed.
     middle = list(AuditEvent.objects.filter(user=owner).order_by("created_at", "id"))[1]
     AuditEvent.objects.filter(pk=middle.pk).update(metadata={"edited": True})
