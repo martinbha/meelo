@@ -29,7 +29,9 @@ from apps.categorization.normalization import (
 )
 from apps.core import metrics
 from apps.core.audit import record_audit_event
+from apps.core.blind_index import SearchKey
 from apps.core.errors import ConflictError, ForbiddenError, InvalidRequestError
+from apps.core.searchable import counterparty_index
 from apps.core.value_objects import Currency, InvalidCurrencyError, Money
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
@@ -458,6 +460,7 @@ def accept_observation(
     confirmed: bool = False,
     allow_repeat: bool = False,
     key_version: int = 1,
+    search_key: SearchKey | bytes | None = None,
 ) -> CanonicalTransaction:
     """Turn one reviewed observation into a canonical transaction.
 
@@ -545,19 +548,29 @@ def accept_observation(
     )
     if "category_guess" in (observation.corrected_fields or []):
         canonical.category_source = CategorySource.MANUAL_OVERRIDE
-    decision = classify(canonical, user=user)
-    canonical.category = decision.category
-    canonical.category_source = decision.source
     # Encrypted with the reviewer's own key, under this row's identity, before
     # anything is written. The observation already held these values encrypted;
     # copying them out in clear would undo that at the moment they became
     # history.
     store_money(canonical, "amount_encrypted", amount, data_key=data_key, key_version=key_version)
+    counterparty = _decrypt(observation, "counterparty_raw_encrypted", data_key=data_key)
     canonical.encrypt_fields(
-        {"merchant_encrypted": _decrypt(observation, "merchant_raw_encrypted", data_key=data_key)},
+        {
+            "merchant_encrypted": _decrypt(
+                observation, "merchant_raw_encrypted", data_key=data_key
+            ),
+            "counterparty_encrypted": counterparty,
+        },
         key=data_key,
         key_version=key_version,
     )
+    if search_key is not None:
+        canonical.counterparty_blind_index = counterparty_index(
+            counterparty, user_id=user.pk, key=search_key
+        )
+    decision = classify(canonical, user=user, data_key=data_key)
+    canonical.category = decision.category
+    canonical.category_source = decision.source
     try:
         # Constraint checks are left to the database: the idempotency key is
         # meant to collide when an attempt is repeated, and save_once resolves

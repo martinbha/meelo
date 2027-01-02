@@ -292,6 +292,7 @@ class ObservationActionView(LoginRequiredMixin, View):
             transaction_type=form.cleaned_data.get("transaction_type") or None,
             confirmed=bool(form.cleaned_data.get("confirmed")),
             allow_repeat=request.POST.get("allow_repeat") == "1",
+            search_key=request_search_key(request),
         )
         messages.success(request, "The transaction was recorded.")
 
