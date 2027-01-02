@@ -46,6 +46,7 @@ from apps.transactions.idempotency import (
 )
 from apps.transactions.models import CanonicalTransaction
 from apps.transactions.money import store_money
+from apps.transactions.services import category_metadata
 
 from .models import ImportedObservation
 from .overlap import possible_repeat
@@ -603,6 +604,7 @@ def accept_observation(
             # The winner's type, not this attempt's: they can differ, and the
             # log has to describe the transaction that actually exists.
             "transaction_type": canonical.transaction_type,
+            **category_metadata(canonical),
             "posted": created and ledger_accounts is not None,
             "converged": not created,
         },

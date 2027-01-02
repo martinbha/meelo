@@ -321,6 +321,7 @@ def categorize_transaction(
             obj=transaction,
             metadata={
                 "source": str(decision.source),
+                "category_id": str(transaction.category_id),
                 "source_id": str(decision.source_id) if decision.source_id else "",
             },
         )

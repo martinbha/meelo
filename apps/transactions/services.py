@@ -84,6 +84,15 @@ def _apply_blind_indexes(
     )
 
 
+def category_metadata(transaction: CanonicalTransaction) -> dict[str, str]:
+    """What the audit log records about a category: identifiers, never a name."""
+
+    return {
+        "category_id": str(transaction.category_id or ""),
+        "category_source": str(transaction.category_source),
+    }
+
+
 def _categorize_undecided(
     transaction: CanonicalTransaction, *, user: Any, data_key: bytes | None
 ) -> None:
@@ -174,7 +183,11 @@ def create_manual_transaction(
         user=user,
         event_type="transaction_created",
         obj=transaction,
-        metadata={"source": "manual", "transaction_type": transaction.transaction_type},
+        metadata={
+            "source": "manual",
+            "transaction_type": transaction.transaction_type,
+            **category_metadata(transaction),
+        },
     )
     return transaction
 
@@ -207,6 +220,7 @@ def update_manual_transaction(
     if transaction is None:
         raise InvalidRequestError("Transaction not found.")
     assert_editable_in_place(transaction)
+    previous_category_id = transaction.category_id
     _validate_related_objects(
         user=user, account=financial_account, instrument=payment_instrument, category=category
     )
@@ -255,4 +269,11 @@ def update_manual_transaction(
         obj=transaction,
         metadata={"source": "manual", "transaction_type": transaction.transaction_type},
     )
+    if transaction.category_id != previous_category_id:
+        record_audit_event(
+            user=user,
+            event_type="category_changed",
+            obj=transaction,
+            metadata=category_metadata(transaction),
+        )
     return transaction
