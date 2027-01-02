@@ -245,7 +245,7 @@ database archives:
 
 ```bash
 export MEELO_KEY_BACKUP_PASSPHRASE='...'
-./scripts/backup_master_key.sh /srv/finance/master.key /secure-key-backups/meelo-master-key.backup
+./scripts/backup_master_key.sh /srv/finance/field-encryption-master-key /secure-key-backups/meelo-master-key.backup
 ```
 
 ### What is in the archive

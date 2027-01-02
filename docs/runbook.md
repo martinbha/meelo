@@ -70,11 +70,27 @@ See [database.md](database.md#roles) for exactly what each one may do.
 
 ### 3. The master key
 
+Make a private directory for it. The containers run as uid 10001 and both write
+and read the key, so it has to belong to that user:
+
 ```bash
-docker compose run --rm web python manage.py master_key generate --path /srv/finance/master.key
+sudo install -d -o 10001 -g 10001 -m 0700 /srv/finance
 ```
 
-It writes the file with mode 0600 and refuses if something is already there —
+In `.env`, point both settings at it. The file name is fixed:
+
+```
+FIELD_ENCRYPTION_MASTER_KEY_DIR=/srv/finance
+FIELD_ENCRYPTION_MASTER_KEY_SOURCE=/srv/finance/field-encryption-master-key
+```
+
+Then write the key:
+
+```bash
+docker compose run --rm --build init-key
+```
+
+This is the one service that starts without a key. It writes the file with mode 0600 and refuses if something is already there —
 overwriting a master key does not replace it, it makes every encrypted value in
 the database permanently unreadable, and the rows survive to look fine. There is
 no flag to make it not refuse. The key is never printed.
@@ -85,13 +101,6 @@ per-user key that is itself wrapped by this one. There is no recovery path, no
 escrow, and no support address. Losing this file means the database is
 ciphertext forever — which is the property that makes the encryption worth
 having, and the reason it will not make an exception for you.
-
-The containers run as uid 10001 and read this file directly, so it has to belong
-to that user as well as being private:
-
-```bash
-sudo chown 10001:10001 /srv/finance/master.key
-```
 
 Store it in a password manager or on offline media. Do not store it in the same
 backup as the database: an archive containing both the lock and its key is a
@@ -165,6 +174,10 @@ docker compose exec web python manage.py operational_status
 Every reading should be zero or near it, and `database_latency_ms` should be a
 small number. A non-zero `cleanup_failures` on a fresh install means the shared
 temporary volume is not mounted in both `web` and `worker`.
+
+`docker compose --profile processing ps` should show every service as healthy.
+The worker's check fails when it stops taking jobs, even if the database is
+reachable.
 
 Then sign in over HTTPS and upload one screenshot. If it reaches the review
 queue, the whole pipeline works: upload validation, the job table, the worker
@@ -332,14 +345,14 @@ Create the encrypted key backup from a host that can read the 0600 key file:
 
 ```bash
 export MEELO_KEY_BACKUP_PASSPHRASE='...'
-./scripts/backup_master_key.sh /srv/finance/master.key /secure-key-backups/meelo-master-key.backup
+./scripts/backup_master_key.sh /srv/finance/field-encryption-master-key /secure-key-backups/meelo-master-key.backup
 ```
 
 The key-backup format is independent of Django, so it can restore a missing
 master key before the application starts:
 
 ```bash
-./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/master.key
+./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/field-encryption-master-key
 ```
 
 ### The restore walkthrough
@@ -365,7 +378,7 @@ archive, which does not contain it.
 
 ```bash
 MEELO_KEY_BACKUP_PASSPHRASE=... \
-./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/master.key
+./scripts/restore_master_key.sh /secure-key-backups/meelo-master-key.backup /srv/finance/field-encryption-master-key
 ```
 
 **3. Create the schema, then load the data.**
