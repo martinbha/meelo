@@ -12,10 +12,12 @@
         ({{ latest_run.created_at|date:"Y-m-d H:i" }})
       {% endif %}
     </p>
+    {% if has_image %}
     <form method="post" action="{% url 'document-reprocess' pk=document.pk %}" hx-boost="false">
       {% csrf_token %}
       <button type="submit" class="secondary">Re-run OCR</button>
     </form>
+    {% endif %}
 
     <form method="post" action="{% url 'document-override' pk=document.pk %}"
           class="document-override" hx-boost="false">
@@ -40,26 +42,29 @@
     <figure class="review-screenshot">
       <figcaption>Original screenshot</figcaption>
       {% if has_image %}
-        <div class="screenshot-frame" style="--image-width: {{ document.image_width }}; --image-height: {{ document.image_height }};">
+        <div class="screenshot-frame">
           <img src="{% url 'document-image' pk=document.pk %}" alt="Uploaded screenshot"
                width="{{ document.image_width }}" height="{{ document.image_height }}">
-          {% for row in rows %}
-            {% if row.region %}
-              <span class="ocr-region {% if row.observation.requires_review %}ocr-region-flagged{% endif %}"
-                    data-row="{{ row.observation.row_index }}"
-                    title="Row {{ row.observation.row_index|add:1 }}"
-                    style="left: calc({{ row.region.left }} / var(--image-width) * 100%);
-                           top: calc({{ row.region.top }} / var(--image-height) * 100%);
-                           width: calc(({{ row.region.right }} - {{ row.region.left }}) / var(--image-width) * 100%);
-                           height: calc(({{ row.region.bottom }} - {{ row.region.top }}) / var(--image-height) * 100%);">
-                <span class="visually-hidden">Row {{ row.observation.row_index|add:1 }}</span>
-              </span>
-            {% endif %}
-          {% endfor %}
+          {# Drawn in the image's own pixels. Inline styles are blocked by the production CSP. #}
+          <svg class="ocr-regions" viewBox="0 0 {{ document.image_width }} {{ document.image_height }}"
+               preserveAspectRatio="none" role="group" aria-label="Detected rows">
+            {% for row in rows %}
+              {% if row.region %}
+                <rect class="ocr-region{% if row.observation.requires_review %} ocr-region-flagged{% endif %}"
+                      data-row="{{ row.observation.row_index }}"
+                      x="{{ row.region.left }}" y="{{ row.region.top }}"
+                      width="{{ row.region.width }}" height="{{ row.region.height }}">
+                  <title>Row {{ row.observation.row_index|add:1 }}</title>
+                </rect>
+              {% endif %}
+            {% endfor %}
+          </svg>
         </div>
       {% else %}
         <p class="empty-state">
-          The original image is no longer stored, so regions cannot be shown.
+          The original image is no longer stored, so regions cannot be shown and OCR
+          cannot run again. <a href="{% url 'upload-new' %}">Upload the same file</a>
+          to restore it. The rows below are kept.
         </p>
       {% endif %}
     </figure>

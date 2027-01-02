@@ -101,18 +101,26 @@ button {
   height: auto;
 }
 
-/* Each highlight is placed as a percentage of the image box, so it stays
+/* The overlay shares the image's coordinate system, so each highlight stays
    aligned with its row at any rendered size. */
-.ocr-region {
+.ocr-regions {
   position: absolute;
-  border: 2px solid #1f9d55;
-  background: rgb(31 157 85 / 12%);
-  pointer-events: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ocr-region {
+  fill: rgb(31 157 85 / 12%);
+  stroke: #1f9d55;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
 }
 
 .ocr-region-flagged {
-  border-color: #d97706;
-  background: rgb(217 119 6 / 18%);
+  fill: rgb(217 119 6 / 18%);
+  stroke: #d97706;
+  stroke-dasharray: 6 3;
 }
 
 .review-row {
