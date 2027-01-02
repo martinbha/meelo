@@ -33,10 +33,9 @@ from apps.core.encrypted_fields import (
 )
 from apps.core.key_management import get_user_data_key, provision_user_data_key
 from apps.core.management.commands.encrypt_plaintext_fields import (
-    SealableModel,
     seal_user,
-    sealable_models,
 )
+from apps.core.rotation import encrypted_models
 from apps.core.value_objects import Money
 from apps.ledger.models import LedgerEntry
 from apps.ledger.posting import Posting, post_balanced_transaction
@@ -52,7 +51,9 @@ pytestmark = pytest.mark.django_db
 #: says. A whole-user run also seals the account's own name and institution, and
 #: an assertion that quietly included those would break the next time a fixture
 #: gained a field.
-ONLY_TRANSACTIONS = [SealableModel("transactions.CanonicalTransaction")]
+ONLY_TRANSACTIONS = [
+    spec for spec in encrypted_models() if spec.label == "transactions.CanonicalTransaction"
+]
 
 MERCHANT = "스타벅스 강남점"
 COUNTERPARTY = "김대성"
@@ -323,10 +324,10 @@ def test_every_model_with_encrypted_columns_is_sealable() -> None:
         and model.encrypted_fields
     }
 
-    assert {spec.label for spec in sealable_models()} == declared
+    assert {spec.label for spec in encrypted_models()} == declared
 
 
 def test_a_record_with_no_owner_column_is_reached_through_its_parent() -> None:
-    entry = next(spec for spec in sealable_models() if spec.label == "ledger.LedgerEntry")
+    entry = next(spec for spec in encrypted_models() if spec.label == "ledger.LedgerEntry")
 
     assert entry.owner_filter == "transaction__user_id"

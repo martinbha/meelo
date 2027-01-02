@@ -28,8 +28,8 @@ from apps.core.key_management import (
 )
 from apps.core.models import AuditEvent
 from apps.core.rotation import (
-    ENCRYPTED_MODELS,
     EncryptedModel,
+    encrypted_models,
     rotate_user,
     verify_user,
 )
@@ -59,7 +59,6 @@ def search_key_for(user: Any) -> SearchKey:
 TRANSACTIONS = EncryptedModel(
     "transactions.CanonicalTransaction",
     ("amount_encrypted", "merchant_encrypted"),
-    (("merchant_blind_index", "merchant_encrypted", "merchant"),),
 )
 
 
@@ -129,7 +128,7 @@ def test_every_encrypted_column_is_registered_for_rotation() -> None:
     from django.apps import apps
 
     registered = {
-        f"{spec.label.lower()}.{name}" for spec in ENCRYPTED_MODELS for name in spec.fields
+        f"{spec.label.lower()}.{name}" for spec in encrypted_models() for name in spec.fields
     }
     actual = {
         f"{model._meta.app_label}.{model._meta.model_name}.{field.name}"
@@ -142,7 +141,7 @@ def test_every_encrypted_column_is_registered_for_rotation() -> None:
 
 
 def test_every_registered_model_resolves() -> None:
-    for spec in ENCRYPTED_MODELS:
+    for spec in encrypted_models():
         assert spec.model() is not None
 
 
@@ -162,12 +161,11 @@ def test_rotation_re_encrypts_under_the_new_version(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key_for(owner),
         models=[TRANSACTIONS],
     )
 
     transaction.refresh_from_db()
-    assert report.succeeded
+    assert not report.failures
     assert report.fields_rewritten == 2
     assert envelope_key_version(transaction.amount_encrypted) == 2
     assert read_model_field(transaction, "merchant_encrypted", key=new_key) == MERCHANT
@@ -185,7 +183,6 @@ def test_the_old_key_no_longer_opens_a_rotated_row(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key_for(owner),
         models=[TRANSACTIONS],
     )
 
@@ -216,7 +213,6 @@ def test_rotating_the_encryption_key_leaves_the_search_key_alone(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key_for(owner),
         models=[TRANSACTIONS],
     )
 
@@ -246,7 +242,6 @@ def test_another_users_rows_are_never_touched(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key_for(owner),
         models=[TRANSACTIONS],
     )
 
@@ -267,12 +262,11 @@ def test_an_interrupted_rotation_resumes_by_running_again(
 
     rows = [add(owner, account, data_key, day=index + 1) for index in range(6)]
     new_key = os.urandom(32)
-    search_key = search_key_for(owner)
 
     # A run that dies after the first batch of two.
     from apps.core import rotation as rotation_module
 
-    original = rotation_module._batches
+    original = rotation_module.batches
     calls = {"count": 0}
 
     def one_batch_then_stop(queryset: Any, size: int) -> Any:
@@ -282,19 +276,18 @@ def test_an_interrupted_rotation_resumes_by_running_again(
             if calls["count"] >= 1:
                 return
 
-    rotation_module._batches = one_batch_then_stop
+    rotation_module.batches = one_batch_then_stop
     try:
         first = rotate_user(
             user=owner,
             old_key=data_key,
             new_key=new_key,
             new_version=2,
-            search_key=search_key,
             batch_size=2,
             models=[TRANSACTIONS],
         )
     finally:
-        rotation_module._batches = original
+        rotation_module.batches = original
 
     assert first.rows_rewritten == 2
 
@@ -304,7 +297,6 @@ def test_an_interrupted_rotation_resumes_by_running_again(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key,
         batch_size=2,
         models=[TRANSACTIONS],
     )
@@ -320,13 +312,11 @@ def test_rotating_an_already_rotated_row_changes_nothing(
 ) -> None:
     transaction = add(owner, account, data_key)
     new_key = os.urandom(32)
-    search_key = search_key_for(owner)
     common = {
         "user": owner,
         "old_key": data_key,
         "new_key": new_key,
         "new_version": 2,
-        "search_key": search_key,
         "models": [TRANSACTIONS],
     }
     rotate_user(**common)
@@ -358,7 +348,6 @@ def test_a_row_written_after_the_new_key_went_active_is_left_alone(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key_for(owner),
         models=[EncryptedModel("transactions.CanonicalTransaction", ("amount_encrypted",))],
     )
 
@@ -382,7 +371,6 @@ def test_verification_passes_after_a_complete_rotation(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key_for(owner),
         models=[TRANSACTIONS],
     )
 
@@ -565,15 +553,15 @@ def test_an_export_still_reads_after_a_rotation(
 def test_batches_hold_one_chunk_at_a_time(owner: Any, account: Any, data_key: bytes) -> None:
     """Bounded batches has to mean bounded memory, not just bounded transactions."""
 
-    from apps.core.rotation import _batches
+    from apps.core.rotation import batches
 
     for index in range(7):
         add(owner, account, data_key, day=index + 1)
     queryset = CanonicalTransaction.objects.filter(user_id=owner.pk)
 
-    sizes = [len(batch) for batch in _batches(queryset, 3)]
+    sizes = [len(batch) for batch in batches(queryset, 3)]
 
     assert sizes == [3, 3, 1]
     # And every row is visited exactly once.
-    seen = [row.pk for batch in _batches(queryset, 3) for row in batch]
+    seen = [row.pk for batch in batches(queryset, 3) for row in batch]
     assert len(seen) == len(set(seen)) == 7

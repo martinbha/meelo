@@ -24,17 +24,20 @@ moving rather than guessing.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Protocol
 
-from django.core.management.base import BaseCommand, CommandError
+from django.apps import apps
+from django.core.management.base import BaseCommand
 from django.db import transaction as db_transaction
 
 from apps.core.blind_index import SearchKey, blind_index
 from apps.core.errors import InvalidRequestError
-from apps.core.key_management import get_user_search_key, load_master_key
+from apps.core.key_management import get_user_data_key, get_user_search_key, load_master_key
+from apps.core.management.selection import selected_users
+from apps.core.rotation import batches
 from apps.core.searchable import (
     approval_code_index,
     counterparty_index,
@@ -111,10 +114,7 @@ class IndexedModel:
     owner_filter: str = "user_id"
 
     def model(self) -> Any:
-        from django.apps import apps
-
-        app_label, model_name = self.label.split(".")
-        return apps.get_model(app_label, model_name)
+        return apps.get_model(self.label)
 
 
 #: Every column the backfill maintains. Kept beside the rotation list rather
@@ -205,27 +205,6 @@ class BackfillReport:
         return not self.rows_unreadable
 
 
-def _batches(queryset: Any, size: int) -> Iterator[Sequence[Any]]:
-    """Primary-key ordered pages, walked with a keyset cursor.
-
-    A cursor on the primary key rather than ``OFFSET``: the rows are being
-    written as they are read, and an offset into a changing result set skips
-    rows. It also means each page is a bounded query rather than one that gets
-    slower the further in it gets.
-    """
-
-    last_pk: Any = None
-    while True:
-        page = queryset.order_by("pk")
-        if last_pk is not None:
-            page = page.filter(pk__gt=last_pk)
-        batch = list(page[:size])
-        if not batch:
-            return
-        yield batch
-        last_pk = batch[-1].pk
-
-
 def backfill_user(
     *,
     user: User,
@@ -242,7 +221,7 @@ def backfill_user(
         model = spec.model()
         for column in spec.columns:
             queryset = model.objects.filter(**{spec.owner_filter: user.pk})
-            for batch in _batches(queryset, batch_size):
+            for batch in batches(queryset, batch_size):
                 pending: list[Any] = []
                 with db_transaction.atomic():
                     for record in batch:
@@ -280,14 +259,7 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         batch_size = max(int(options["batch_size"]), 1)
         master_key = load_master_key()
-        users = User.objects.all().order_by("email")
-        if options["email"]:
-            users = users.filter(email=str(options["email"]).strip().lower())
-            if not users.exists():
-                raise CommandError(f"No user exists for {options['email']}.")
-
-        from apps.core.key_management import get_user_data_key
-
+        users = selected_users(options["email"])
         for user in users:
             data_key = get_user_data_key(user=user, actor=user, master_key=master_key)
             search_key = get_user_search_key(user=user, actor=user, master_key=master_key)

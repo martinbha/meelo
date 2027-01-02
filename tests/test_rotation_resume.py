@@ -46,7 +46,6 @@ MERCHANT = "스타벅스 강남점"
 TRANSACTIONS = EncryptedModel(
     "transactions.CanonicalTransaction",
     ("amount_encrypted", "merchant_encrypted"),
-    (("merchant_blind_index", "merchant_encrypted", "merchant"),),
 )
 
 
@@ -123,7 +122,6 @@ def test_a_completed_rotation_records_a_checkpoint(
         old_key=data_key,
         new_key=os.urandom(32),
         new_version=2,
-        search_key=search_key,
         batch_size=2,
     )
 
@@ -166,7 +164,6 @@ def test_an_interrupted_rotation_resumes_after_its_checkpoint(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key,
         batch_size=2,
     )
 
@@ -201,7 +198,6 @@ def test_resuming_is_still_correct_when_the_checkpoint_is_missing(
         old_key=data_key,
         new_key=new_key,
         new_version=2,
-        search_key=search_key,
     )
 
     # Everything is walked, because there is no checkpoint to start after.
@@ -315,7 +311,6 @@ def test_a_dry_run_at_the_module_level_reports_without_writing(
         old_key=data_key,
         new_key=os.urandom(32),
         new_version=2,
-        search_key=search_key,
         models=[TRANSACTIONS],
         dry_run=True,
     )
@@ -374,7 +369,6 @@ def test_an_interrupted_command_stays_readable_and_finishes_on_rerun(
             old_key=options["old_key"],
             new_key=options["new_key"],
             new_version=options["new_version"],
-            search_key=options["search_key"],
         )
         # Put half back, as if the walk had not reached them.
         for row in rows[:2]:
@@ -418,10 +412,9 @@ def test_a_value_labelled_with_the_wrong_version_is_still_moved(
         old_key=second,
         new_key=third,
         new_version=3,
-        search_key=search_key,
         keys_by_version={1: data_key, 2: second, 3: third},
     )
 
-    assert report.succeeded
+    assert not report.failures
     row.refresh_from_db()
     assert row.read_field("merchant_encrypted", key=third) == MERCHANT

@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from apps.core.crypto import is_encrypted_value
 from apps.core.key_management import get_user_data_key, load_master_key
-from apps.core.rotation import ENCRYPTED_MODELS, rotate_user
+from apps.core.rotation import encrypted_models, rotate_user
 from apps.observations.models import ImportedObservation
 from apps.observations.review import accept_observation, merge_observations, reject_observation
 from apps.ocr.pipeline import OcrPipelineError
@@ -244,13 +244,12 @@ def test_deleting_the_upload_deletes_the_original(owner: Any, client: Any) -> No
 def test_key_rotation_moves_the_original(owner: Any, client: Any) -> None:
     document = upload(client)
     new_key = b"n" * 32
-    spec = next(item for item in ENCRYPTED_MODELS if item.label == "processing.RetainedSource")
+    spec = next(item for item in encrypted_models() if item.label == "processing.RetainedSource")
     report = rotate_user(
         user=owner,
         old_key=key_of(owner),
         new_key=new_key,
         new_version=2,
-        search_key=b"s" * 32,  # type: ignore[arg-type]
         models=[spec],
     )
     assert report.rows_rewritten == 1
