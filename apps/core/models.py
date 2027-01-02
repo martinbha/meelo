@@ -58,6 +58,7 @@ class AuditEvent(models.Model):
         CATEGORY_RESTORED = "category_restored", "Category restored"
         PAYMENT_INSTRUMENT_CHANGED = "payment_instrument_changed", "Payment instrument changed"
         MERCHANT_ALIAS_CREATED = "merchant_alias_created", "Merchant alias created"
+        MERCHANT_ALIAS_DELETED = "merchant_alias_deleted", "Merchant alias deleted"
         CATEGORY_RULE_CREATED = "category_rule_created", "Category rule created"
         CATEGORY_RULE_ENABLED = "category_rule_enabled", "Category rule enabled"
         CATEGORY_RULE_DISABLED = "category_rule_disabled", "Category rule disabled"

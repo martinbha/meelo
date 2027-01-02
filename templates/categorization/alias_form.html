@@ -1,0 +1,14 @@
+{% extends base_template %}
+{% block title %}Merchant alias · Finance workspace{% endblock %}
+
+{% block content %}
+  <section aria-labelledby="alias-heading">
+    <h1 id="alias-heading">Merchant alias</h1>
+    <form method="post" action="{% url 'merchant-alias-new' %}">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit" class="btn btn-primary">Save alias</button>
+    </form>
+    <p><a href="{% url 'category-rule-list' %}">Back to rules</a></p>
+  </section>
+{% endblock %}

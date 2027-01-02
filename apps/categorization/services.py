@@ -85,6 +85,17 @@ def create_merchant_alias(
     return alias_record
 
 
+@db_transaction.atomic
+def delete_merchant_alias(*, user: Any, alias_id: Any) -> None:
+    """Forget an alias. Transactions keep the category it already gave them."""
+
+    alias = MerchantAlias.objects.select_for_update().filter(user=user, pk=alias_id).first()
+    if alias is None:
+        raise InvalidRequestError("Merchant alias not found.")
+    record_audit_event(user=user, event_type="merchant_alias_deleted", obj=alias)
+    alias.delete()
+
+
 def find_merchant_alias(
     *,
     user: Any,
@@ -134,7 +145,7 @@ def suggest_merchant_aliases(
     encryption_key: bytes,
     payment_instrument_id: Any | None = None,
     limit: int = 5,
-) -> tuple[MerchantSimilarity, ...]:
+) -> tuple[tuple[MerchantSimilarity, MerchantAlias], ...]:
     """Aliases that resemble this merchant without matching it exactly.
 
     The exact path is a blind-index lookup and costs one query. This is the
@@ -159,7 +170,9 @@ def suggest_merchant_aliases(
         except InvalidCiphertextError:
             # A row this key cannot read is not this user's to suggest.
             continue
-    return rank_candidates(merchant, by_name)[:limit]
+    return tuple(
+        (item, by_name[item.candidate]) for item in rank_candidates(merchant, by_name)[:limit]
+    )
 
 
 def rule_pattern_index(rule_type: str, value: str, *, user_id: Any, key: SearchKey | bytes) -> str:

@@ -16,6 +16,11 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.generic import FormView, View
 
+from apps.categorization.services import (
+    decrypt_normalized_merchant,
+    find_merchant_alias,
+    suggest_merchant_aliases,
+)
 from apps.categorization.tree import with_descendants
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key, request_search_key
@@ -33,12 +38,12 @@ from .classification import REFUND_TYPES, SPENDING_TYPES
 from .deletion import delete_transaction
 from .forms import ManualTransactionForm, TransactionCorrectionForm
 from .history import CATEGORY_SOURCE_LABELS, category_history, ledger_legs
+from .lifecycle import correct_confirmed_transaction
 from .models import CanonicalTransaction
 from .money import read_money
 
 #: Transactions shown per page.
 PAGE_SIZE = 50
-from .lifecycle import correct_confirmed_transaction
 
 
 def _key_version(request: HttpRequest) -> int:
@@ -216,11 +221,6 @@ class TransactionConfirmView(LoginRequiredMixin, View):
         return redirect("transaction-detail", pk=transaction.pk)
 
 
-class DraftsConfirmView(LoginRequiredMixin, View):
-    """Confirm every draft that says enough, because its owner asked for all of them."""
-
-    def post(self, request: HttpRequest) -> HttpResponse:
-        data_key, key_version = request_data_key(request), _key_version(request)
 class TransactionCorrectView(LoginRequiredMixin, View):
     """Change a confirmed transaction's dates, and keep the reason."""
 
@@ -267,6 +267,11 @@ class TransactionCorrectView(LoginRequiredMixin, View):
         )
 
 
+class DraftsConfirmView(LoginRequiredMixin, View):
+    """Confirm every draft that says enough, because its owner asked for all of them."""
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        data_key, key_version = request_data_key(request), _key_version(request)
         confirmed = left = 0
         for draft in owned_queryset(CanonicalTransaction, request.user).filter(
             status=CanonicalTransaction.Status.DRAFT
@@ -401,8 +406,37 @@ class TransactionDetailView(LoginRequiredMixin, View):
                 "legs": ledger_legs(transaction, data_key=data_key),
                 "history": category_history(transaction, user=request.user, data_key=data_key),
                 **_sources(transaction, request.user, data_key),
+                **_merchant_identity(request, transaction, data_key),
             },
         )
+
+
+def _merchant_identity(
+    request: HttpRequest, transaction: CanonicalTransaction, data_key: bytes
+) -> dict[str, Any]:
+    """The merchant this name is an alias of, or the ones it resembles."""
+
+    merchant = transaction.read_field("merchant_encrypted", key=data_key)
+    if not transaction.merchant_blind_index or not merchant:
+        return {}
+    card_id = transaction.payment_instrument_id
+    alias = find_merchant_alias(
+        user=request.user,
+        merchant=merchant,
+        blind_index_key=request_search_key(request),
+        payment_instrument_id=card_id,
+    )
+    if alias is not None:
+        return {"known_as": decrypt_normalized_merchant(alias, encryption_key=data_key)}
+    return {
+        "similar_merchants": suggest_merchant_aliases(
+            user=request.user,
+            merchant=merchant,
+            encryption_key=data_key,
+            payment_instrument_id=card_id,
+            limit=3,
+        )
+    }
 
 
 def _sources(transaction: CanonicalTransaction, user: Any, data_key: bytes) -> dict[str, Any]:

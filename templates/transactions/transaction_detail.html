@@ -28,9 +28,21 @@
         </form>
       {% endif %}
     {% endif %}
+    {% if known_as %}
+      <p class="field-help">Grouped under <strong>{{ known_as }}</strong>. <a href="{% url 'category-rule-list' %}">Merchant aliases</a></p>
+    {% elif merchant %}
+      <p class="field-help">
+        {% for similar, alias in similar_merchants %}
+          Looks like {{ similar.candidate }}. <a href="{% url 'merchant-alias-new' %}?transaction={{ transaction.pk }}&amp;like={{ alias.pk }}">Same merchant</a> ·
+        {% endfor %}
+        <a href="{% url 'merchant-alias-new' %}?transaction={{ transaction.pk }}">Group this merchant under another name</a>
+      </p>
+    {% endif %}
     <p>
       {% if transaction.status == 'draft' %}
         <a href="{% url 'transaction-edit' transaction.pk %}">Edit</a> ·
+      {% elif transaction.status == 'confirmed' %}
+        <a href="{% url 'transaction-correct' transaction.pk %}">Correct dates</a> ·
       {% endif %}
       {% if transaction.status != 'voided' %}
         <a href="{% url 'transaction-category' transaction.pk %}">Change category</a> ·
@@ -41,8 +53,6 @@
 
     {% if installment_plan and transaction.status != 'voided' %}
       <p><a href="{% url 'installment-detail' installment_plan.pk %}">Installment plan · {{ installment_plan.months }} months</a></p>
-      {% elif transaction.status == 'confirmed' %}
-        <a href="{% url 'transaction-correct' transaction.pk %}">Correct dates</a> ·
     {% elif installment_form %}
       <details>
         <summary>Paid in installments?</summary>

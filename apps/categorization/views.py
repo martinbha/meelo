@@ -8,26 +8,29 @@ something a person should discover afterwards.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.http import HttpRequest, HttpResponse
+from django.core.exceptions import ValidationError
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.views.generic import View
 
-from apps.core.errors import ApplicationError, ConflictError
+from apps.core.errors import ApplicationError, ConflictError, InvalidRequestError
 from apps.core.key_scope import request_data_key, request_search_key
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
 from apps.transactions.models import CanonicalTransaction
 
-from .forms import CategoryCorrectionForm
-from .models import Category, CategoryRule
+from .forms import CategoryCorrectionForm, MerchantAliasForm
+from .models import Category, CategoryRule, MerchantAlias
 from .rule_creation import SCOPE_LABELS, RuleScope, create_rule_from_correction, preview_rule
-from .services import set_category_active
-
-
-def _keys(request: HttpRequest) -> bytes:
-    return request_data_key(request)
+from .services import (
+    create_merchant_alias,
+    delete_merchant_alias,
+    set_category_active,
+    set_rule_active,
+)
 
 
 def _merchant(transaction: CanonicalTransaction, *, data_key: bytes) -> str:
@@ -54,13 +57,15 @@ class CategoryCorrectionView(LoginRequiredMixin, View):
             self._context(
                 request,
                 transaction,
-                CategoryCorrectionForm(user=request.user, data_key=_keys(request)),
+                CategoryCorrectionForm(user=request.user, data_key=request_data_key(request)),
             ),
         )
 
     def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
         transaction = get_owned_object_or_404(CanonicalTransaction, request.user, pk=pk)
-        form = CategoryCorrectionForm(request.POST, user=request.user, data_key=_keys(request))
+        form = CategoryCorrectionForm(
+            request.POST, user=request.user, data_key=request_data_key(request)
+        )
         if not form.is_valid():
             return render(
                 request,
@@ -68,7 +73,7 @@ class CategoryCorrectionView(LoginRequiredMixin, View):
                 self._context(request, transaction, form),
                 status=400,
             )
-        data_key = _keys(request)
+        data_key = request_data_key(request)
         try:
             result = create_rule_from_correction(
                 user=request.user,
@@ -130,7 +135,7 @@ class CategoryListView(LoginRequiredMixin, View):
     template_name = "categorization/category_list.html"
 
     def get(self, request: HttpRequest) -> HttpResponse:
-        data_key = _keys(request)
+        data_key = request_data_key(request)
         names = {}
         children: dict[Any, list[Category]] = {}
         for category in owned_queryset(Category, request.user):
@@ -186,17 +191,12 @@ class CategoryArchiveView(LoginRequiredMixin, View):
 
 
 class CategoryRuleListView(LoginRequiredMixin, View):
-    """The rules that decide a category, in the order they are tried.
-
-    Editing priorities, previewing conflicts, and enabling or disabling rules is
-    #193. The ordering shown here is the one the engine actually applies, so a
-    rule that never fires is at least visible.
-    """
+    """What decides a category: rules in the order they are tried, then aliases."""
 
     template_name = "categorization/rule_list.html"
 
     def get(self, request: HttpRequest) -> HttpResponse:
-        data_key = _keys(request)
+        data_key = request_data_key(request)
         rows = [
             {
                 "rule": rule,
@@ -207,4 +207,98 @@ class CategoryRuleListView(LoginRequiredMixin, View):
                 "category", "payment_instrument", "financial_account"
             )
         ]
-        return render(request, self.template_name, {"rows": rows})
+        aliases = [
+            {
+                "alias": alias,
+                "name": alias.read_field("alias_encrypted", key=data_key),
+                "merchant": alias.read_field("normalized_merchant_encrypted", key=data_key),
+                "category": (
+                    alias.default_category.read_field("name_encrypted", key=data_key)
+                    if alias.default_category
+                    else ""
+                ),
+            }
+            for alias in owned_queryset(MerchantAlias, request.user).select_related(
+                "default_category"
+            )
+        ]
+        aliases.sort(key=lambda row: (row["merchant"], row["name"]))
+        return render(request, self.template_name, {"rows": rows, "aliases": aliases})
+
+
+class CategoryRuleActiveView(LoginRequiredMixin, View):
+    """Stop a rule from deciding anything new, or let it again."""
+
+    def post(self, request: HttpRequest, pk: Any, is_active: bool) -> HttpResponse:
+        rule = get_owned_object_or_404(CategoryRule, request.user, pk=pk)
+        set_rule_active(user=request.user, rule_id=rule.pk, is_active=is_active)
+        messages.success(
+            request,
+            "The rule is on."
+            if is_active
+            else "The rule is off. Transactions it already filed keep their category.",
+        )
+        return redirect("category-rule-list")
+
+
+class MerchantAliasCreateView(LoginRequiredMixin, View):
+    """Say that two names are the same merchant.
+
+    Reached from a transaction, the form starts with that transaction's merchant
+    and the alias it resembles. Both are named by identifier, because a merchant
+    in an address ends up in browser history and server logs.
+    """
+
+    template_name = "categorization/alias_form.html"
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        data_key = request_data_key(request)
+        initial: dict[str, Any] = {}
+        if "transaction" in request.GET:
+            transaction = self._named(request, CanonicalTransaction, "transaction")
+            initial["alias"] = _merchant(transaction, data_key=data_key)
+            initial["default_category"] = transaction.category_id
+        if "like" in request.GET:
+            similar = self._named(request, MerchantAlias, "like")
+            initial["merchant"] = similar.read_field("normalized_merchant_encrypted", key=data_key)
+            initial["default_category"] = similar.default_category_id
+        form = MerchantAliasForm(user=request.user, data_key=data_key, initial=initial)
+        return render(request, self.template_name, {"form": form})
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        data_key = request_data_key(request)
+        form = MerchantAliasForm(request.POST, user=request.user, data_key=data_key)
+        if form.is_valid():
+            try:
+                create_merchant_alias(
+                    user=request.user,
+                    alias=form.cleaned_data["alias"],
+                    normalized_merchant=form.cleaned_data["merchant"],
+                    default_category=form.cleaned_data["default_category"],
+                    encryption_key=data_key,
+                    blind_index_key=request_search_key(request),
+                    key_version=int(getattr(request.user, "encryption_key_version", 1)),
+                )
+            except ValidationError:
+                form.add_error("alias", "There is already an alias for this name.")
+            except InvalidRequestError:
+                form.add_error("alias", "Enter names that contain letters or digits.")
+            else:
+                messages.success(request, "The alias was saved.")
+                return redirect("category-rule-list")
+        return render(request, self.template_name, {"form": form}, status=400)
+
+    def _named(self, request: HttpRequest, model: Any, parameter: str) -> Any:
+        try:
+            pk = UUID(request.GET[parameter])
+        except ValueError as error:
+            raise Http404 from error
+        return get_owned_object_or_404(model, request.user, pk=pk)
+
+
+class MerchantAliasDeleteView(LoginRequiredMixin, View):
+    def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
+        alias = get_owned_object_or_404(MerchantAlias, request.user, pk=pk)
+        delete_merchant_alias(user=request.user, alias_id=alias.pk)
+        messages.success(request, "The alias was removed.")
+        return redirect("category-rule-list")

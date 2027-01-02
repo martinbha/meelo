@@ -28,7 +28,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
-from apps.categorization.models import Category
+from apps.categorization.models import Category, MerchantAlias
 from apps.categorization.tree import with_descendants
 from apps.transactions.classification import bucket_of
 from apps.transactions.models import CanonicalTransaction
@@ -284,13 +284,29 @@ def merchant_breakdown(
     if category_id is not None:
         queryset = queryset.filter(category_id__in=with_descendants(user, category_id))
     rows = _spending_rows(queryset)
+    # Names the user has said are one merchant share a line.
+    aliases = {
+        alias.alias_blind_index: alias
+        for alias in MerchantAlias.objects.filter(user_id=user.pk, payment_instrument=None)
+    }
+
+    def key_of(item: CanonicalTransaction) -> str:
+        alias = aliases.get(item.merchant_blind_index)
+        return alias.normalized_merchant_blind_index if alias else item.merchant_blind_index
+
+    def label_of(item: CanonicalTransaction, key: bytes | None) -> str:
+        alias = aliases.get(item.merchant_blind_index)
+        return (
+            alias.read_field("normalized_merchant_encrypted", key=key)
+            if alias
+            else item.read_field("merchant_encrypted", key=key) or UNKNOWN_MERCHANT_LABEL
+        )
+
     return _build(
         rows,
         data_key=data_key,
-        key_of=lambda item: item.merchant_blind_index or "",
-        label_of=lambda item, key: (
-            item.read_field("merchant_encrypted", key=key) or UNKNOWN_MERCHANT_LABEL
-        ),
+        key_of=key_of,
+        label_of=label_of,
         currency=currency.upper(),
         start=start,
         end=end,
