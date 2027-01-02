@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
@@ -13,13 +14,22 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.generic import FormView, View
 
+from apps.categorization.tree import with_descendants
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key, request_search_key
 from apps.core.ownership import get_owned_object_or_404, owned_queryset
+from apps.core.selection_labels import (
+    category_label,
+    financial_account_label,
+    payment_instrument_label,
+)
+from apps.reports.spending import month_bounds, reportable_transactions
+from apps.users.forms import PasswordConfirmationForm
 
 from .classification import REFUND_TYPES, SPENDING_TYPES
 from .deletion import delete_transaction
 from .forms import ManualTransactionForm
+from .history import CATEGORY_SOURCE_LABELS, category_history, ledger_legs
 from .models import CanonicalTransaction
 from .money import read_money
 
@@ -112,18 +122,7 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
             "category", "payment_instrument"
         )
         if "category" in request.GET:
-            try:
-                category = request.GET["category"]
-                month = datetime.strptime(request.GET.get("month", ""), "%Y-%m")
-                rows = rows.filter(
-                    category_id=None if category == "none" else UUID(category),
-                    occurred_at__year=month.year,
-                    occurred_at__month=month.month,
-                    currency=request.GET.get("currency", "KRW"),
-                    transaction_type__in=SPENDING_TYPES | REFUND_TYPES,
-                ).exclude(status="voided")
-            except ValueError as error:
-                raise Http404 from error
+            rows = self._drill_down(request, rows)
         transactions = list(rows)
         if transactions:
             key = _data_key(request)
@@ -142,6 +141,36 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
                 )
         return render(request, self.template_name, {"transactions": transactions})
 
+    def _drill_down(self, request: HttpRequest, rows: Any) -> Any:
+        """The transactions behind one line of a spending report.
+
+        Selects exactly what the report added up: the same types, currency and
+        dates, and for a parent category everything beneath it. ``direct=1``
+        asks for the category's own transactions only.
+        """
+
+        query = request.GET
+        try:
+            if "month" in query:
+                month = datetime.strptime(query["month"], "%Y-%m")
+                start, end = month_bounds(month.year, month.month)
+            else:
+                start = date.fromisoformat(query.get("start", ""))
+                end = date.fromisoformat(query.get("end", ""))
+            category = None if query["category"] == "none" else UUID(query["category"])
+        except ValueError as error:
+            raise Http404 from error
+        rows = reportable_transactions(request.user, start=start, end=end).filter(
+            pk__in=rows,
+            currency=query.get("currency", "KRW"),
+            transaction_type__in=SPENDING_TYPES | REFUND_TYPES,
+        )
+        if category is None or query.get("direct") == "1":
+            rows = rows.filter(category_id=category)
+        else:
+            rows = rows.filter(category_id__in=with_descendants(request.user, category))
+        return rows.select_related("category", "payment_instrument")
+
 
 class TransactionDeleteView(LoginRequiredMixin, View):
     """Withdraw a transaction, behind a page that says what that means.
@@ -155,18 +184,35 @@ class TransactionDeleteView(LoginRequiredMixin, View):
 
     def get(self, request: HttpRequest, pk: Any) -> HttpResponse:
         transaction = get_owned_object_or_404(CanonicalTransaction, request.user, pk=pk)
+        return self._page(request, transaction, PasswordConfirmationForm(request=request))
+
+    def _page(
+        self,
+        request: HttpRequest,
+        transaction: CanonicalTransaction,
+        form: PasswordConfirmationForm,
+        *,
+        status: int = 200,
+    ) -> HttpResponse:
         return render(
             request,
             "transactions/transaction_confirm_delete.html",
             {
                 "transaction": transaction,
+                "form": form,
                 "posted_entry_count": transaction.ledger_entries.count(),
                 "linked_observation_count": transaction.observations.count(),
             },
+            status=status,
         )
 
     def post(self, request: HttpRequest, pk: Any) -> HttpResponse:
         transaction = get_owned_object_or_404(CanonicalTransaction, request.user, pk=pk)
+        # Asked for even on a fresh session: an unlocked browser is enough to
+        # read a transaction, and should not be enough to rewrite the books.
+        form = PasswordConfirmationForm(request.POST, request=request)
+        if not form.is_valid():
+            return self._page(request, transaction, form, status=400)
         try:
             result = delete_transaction(
                 transaction.pk,
@@ -210,6 +256,51 @@ class TransactionDetailView(LoginRequiredMixin, View):
                 "counterparty": transaction.read_field("counterparty_encrypted", key=data_key),
                 "notes": transaction.read_field("notes_encrypted", key=data_key),
                 "amount": read_money(transaction, "amount_encrypted", data_key=data_key),
-                "entry_count": transaction.ledger_entries.count(),
+                "category": (
+                    category_label(transaction.category, user=request.user, data_key=data_key)
+                    if transaction.category
+                    else "Uncategorized"
+                ),
+                "category_source": CATEGORY_SOURCE_LABELS.get(transaction.category_source, ""),
+                "account": financial_account_label(
+                    transaction.financial_account, user=request.user, data_key=data_key
+                ),
+                "card": (
+                    payment_instrument_label(
+                        transaction.payment_instrument, user=request.user, data_key=data_key
+                    )
+                    if transaction.payment_instrument
+                    else ""
+                ),
+                "legs": ledger_legs(transaction, data_key=data_key),
+                "history": category_history(transaction, user=request.user, data_key=data_key),
+                **_sources(transaction, request.user, data_key),
             },
         )
+
+
+def _sources(transaction: CanonicalTransaction, user: Any, data_key: bytes) -> dict[str, Any]:
+    """The screenshot rows behind a transaction, and how they were matched.
+
+    Imported here because both apps depend on this one.
+    """
+
+    from apps.observations.selection_labels import observation_label
+    from apps.reconciliation.models import ReconciliationMatch
+
+    observations = list(
+        transaction.observations.filter(user_id=user.pk).order_by("created_at", "row_index")
+    )
+    matches = ReconciliationMatch.objects.filter(
+        Q(left_observation__in=observations) | Q(right_observation__in=observations), user=user
+    )
+    return {
+        "sources": [
+            {
+                "observation": observation,
+                "label": observation_label(observation, user=user, data_key=data_key),
+            }
+            for observation in observations
+        ],
+        "matches": matches,
+    }

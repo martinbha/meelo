@@ -38,7 +38,8 @@
         <label for="reason">Why (optional, recorded in the audit log)</label>
         <input type="text" id="reason" name="reason" maxlength="200">
       </p>
-      <button type="submit">Delete transaction</button>
+      {{ form.as_p }}
+      <button type="submit" class="destructive">Delete transaction</button>
       <a href="{% url 'transaction-list' %}">Keep it</a>
     </form>
   </section>

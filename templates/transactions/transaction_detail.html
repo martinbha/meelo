@@ -4,15 +4,18 @@
 {% block content %}
   <section aria-labelledby="transaction-heading">
     <h1 id="transaction-heading">{{ merchant|default:"Transaction" }}</h1>
-    <dl>
+    <dl class="row-values">
       <dt>Date</dt><dd>{{ transaction.occurred_at }}</dd>
       {% if transaction.posted_at %}<dt>Posted</dt><dd>{{ transaction.posted_at }}</dd>{% endif %}
       <dt>Amount</dt><dd>{{ amount.format }}</dd>
       <dt>Type</dt><dd>{{ transaction.get_transaction_type_display }}</dd>
-      <dt>Status</dt><dd>{{ transaction.get_status_display }}</dd>
+      <dt>Status</dt>
+      <dd><span class="status-badge status-{{ transaction.status }}">{{ transaction.get_status_display }}</span></dd>
+      <dt>Account</dt><dd><a href="{% url 'financial-account-detail' transaction.financial_account_id %}">{{ account }}</a></dd>
+      {% if card %}<dt>Card</dt><dd><a href="{% url 'instrument-detail' transaction.payment_instrument_id %}">{{ card }}</a></dd>{% endif %}
+      <dt>Category</dt><dd>{{ category }}{% if category_source %} · {{ category_source }}{% endif %}</dd>
       {% if counterparty %}<dt>Counterparty</dt><dd>{{ counterparty }}</dd>{% endif %}
       {% if notes %}<dt>Notes</dt><dd>{{ notes }}</dd>{% endif %}
-      <dt>Ledger entries</dt><dd>{{ entry_count }}</dd>
     </dl>
     <p>
       {% if transaction.status == 'draft' %}
@@ -24,5 +27,52 @@
       {% endif %}
       <a href="{% url 'transaction-list' %}">Back to transactions</a>
     </p>
+
+    <h2>Ledger entries</h2>
+    {% if legs %}
+      <div class="table-scroll">
+        <table class="queue-table">
+          <thead><tr><th scope="col">Account</th><th scope="col">Debit</th><th scope="col">Credit</th></tr></thead>
+          <tbody>
+            {% for leg in legs %}
+              <tr>
+                <td>{% if leg.financial_account_id %}<a href="{% url 'financial-account-detail' leg.financial_account_id %}">{{ leg.account_name }}</a>{% else %}{{ leg.account_name }}{% endif %}</td>
+                <td>{% if leg.entry_type == 'Debit' %}{{ leg.amount.format }}{% endif %}</td>
+                <td>{% if leg.entry_type == 'Credit' %}{{ leg.amount.format }}{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty-state">Not posted to the ledger, so no account balance includes it.</p>
+    {% endif %}
+
+    <h2>Screenshot rows</h2>
+    <ul>
+      {% for source in sources %}
+        <li><a href="{% url 'observation-review' source.observation.source_document_id %}#row-{{ source.observation.row_index }}">{{ source.label }}</a></li>
+      {% empty %}
+        <li>None. This transaction was entered by hand or created by a match.</li>
+      {% endfor %}
+    </ul>
+
+    {% if matches %}
+      <h2>Matches</h2>
+      <ul>
+        {% for match in matches %}
+          <li><a href="{% url 'match-detail' match.pk %}">{{ match.get_match_type_display }}</a> · {{ match.get_status_display }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% if history %}
+      <h2>Category history</h2>
+      <ol>
+        {% for change in history %}
+          <li>{{ change.at|date:"Y-m-d H:i" }} · {{ change.category }}{% if change.source %} · {{ change.source }}{% endif %}</li>
+        {% endfor %}
+      </ol>
+    {% endif %}
   </section>
 {% endblock %}
