@@ -11,6 +11,7 @@ from apps.core.crypto import is_encrypted_value
 from apps.core.key_management import get_user_data_key, load_master_key
 from apps.financial_accounts.models import FinancialAccount
 from apps.instruments.models import PaymentInstrument
+from apps.ledger.balances import financial_account_balances
 from apps.ledger.chart import ensure_ledger_account_for
 from tests.test_pipeline_failure_modes import worker_user as worker_user
 
@@ -118,3 +119,53 @@ def test_a_renamed_account_takes_its_ledger_with_it(owner: Any, client: Any) -> 
     ledger.refresh_from_db()
     assert ledger.read_field("name_encrypted", key=key) == "New"
     assert other.pk != ledger.pk
+
+
+def balance(user: Any, account: FinancialAccount) -> int:
+    balances = financial_account_balances(user, data_key=data_key(user))
+    return balances.get(account.pk, {}).get("KRW", 0)
+
+
+def test_an_opening_balance_is_posted_then_corrected_by_the_difference(
+    owner: Any, client: Any
+) -> None:
+    account = add_account(client, opening_balance="2400000", identifier_last_four="5678")
+    assert balance(owner, account) == 2_400_000
+    assert "2400000" not in account.opening_balance_encrypted
+    assert account.identifier_blind_index
+
+    edit = client.get(reverse("financial-account-edit", args=[account.pk]))
+    assert edit.context["form"].initial["opening_balance"] == 2_400_000
+    data = account_data(opening_balance="2000000", identifier_last_four="5678")
+    assert post(client, "financial-account-edit", data, account.pk).status_code == 302
+
+    assert balance(owner, account) == 2_000_000
+    assert account.canonical_transactions.count() == 2
+    # Saving again without a change posts nothing further.
+    post(client, "financial-account-edit", data, account.pk)
+    assert account.canonical_transactions.count() == 2
+
+
+def test_an_account_without_an_opening_balance_posts_nothing(owner: Any, client: Any) -> None:
+    account = add_account(client)
+    post(client, "financial-account-edit", account_data(), account.pk)
+    assert not account.canonical_transactions.exists()
+
+
+def test_history_blocks_a_currency_or_side_change(owner: Any, client: Any) -> None:
+    account = add_account(client, opening_balance="100")
+    response = post(
+        client,
+        "financial-account-edit",
+        account_data(currency="USD", account_type="loan", opening_balance="100"),
+        account.pk,
+    )
+    assert set(response.context["form"].errors) == {"currency", "account_type"}
+    account.refresh_from_db()
+    assert (account.currency, account.account_type) == ("KRW", "checking")
+
+
+def test_an_opening_balance_must_fit_its_currency(owner: Any, client: Any) -> None:
+    response = post(client, "financial-account-new", account_data(opening_balance="10.5"))
+    assert list(response.context["form"].errors) == ["opening_balance"]
+    assert not FinancialAccount.objects.exists()
