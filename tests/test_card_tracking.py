@@ -144,7 +144,7 @@ def test_card_upload_to_monthly_report(worker_user: Any, client: Any, monkeypatc
     report = client.get(reverse("report-overview"), {"year": 2025, "month": 8})
     assert report.context["overview"].net_spending_minor == 502400
     assert report.context["budgets"][0][-1].amount_minor == 10100
-    assert len(report.context["schedules"][0][1]) == 5
+    assert len(report.context["schedules"][0][2]) == 5
     post(
         "observation-action", {"confirmed": "1", "allow_repeat": "1"}, pk=repeat.pk, action="accept"
     )
