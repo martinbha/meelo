@@ -18,11 +18,14 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.views.generic import View
 
 from apps.core.errors import ApplicationError
 from apps.core.key_scope import request_data_key
 from apps.core.ownership import get_owned_object_or_404
+from apps.core.selection_labels import payment_instrument_label
 from apps.observations.review import decrypt_observation
 
 from .explanations import describe_features, proposed_transaction_type_label
@@ -38,6 +41,7 @@ from .services import (
     reject_match,
     unlink_match,
 )
+from .statements import summarize_statements
 from .transfers import confirm_internal_transfer
 
 #: Candidates shown per page. Matches the review queue so the two feel alike.
@@ -201,3 +205,28 @@ class MatchActionView(LoginRequiredMixin, View):
             messages.error(request, error.public_message)
             return redirect("match-detail", pk=match.pk)
         return redirect("match-queue")
+
+
+@method_decorator(never_cache, name="dispatch")
+class StatementListView(LoginRequiredMixin, View):
+    """Each card statement against the purchases and payments recorded for it."""
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        data_key = _data_key(request)
+        rows = [
+            {
+                "summary": summary,
+                "card": (
+                    payment_instrument_label(
+                        summary.statement.payment_instrument,
+                        user=request.user,
+                        data_key=data_key,
+                    )
+                    if summary.statement.payment_instrument
+                    else ""
+                ),
+                "line_count": summary.statement.lines.count(),
+            }
+            for summary in summarize_statements(request.user, data_key=data_key)
+        ]
+        return render(request, "reconciliation/statement_list.html", {"rows": rows})

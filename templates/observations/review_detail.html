@@ -71,6 +71,9 @@
 
     <div class="review-rows">
       <h2>Extracted rows</h2>
+      {% if document.card_statement %}
+        <p>This is a card statement. Its total is kept under <a href="{% url 'statement-list' %}">Card statements</a> and is not a transaction.</p>
+      {% endif %}
       {% for row in rows %}
         <article class="review-row {% if row.observation.requires_review %}review-row-flagged{% endif %}"
                  id="row-{{ row.observation.row_index }}" data-row="{{ row.observation.row_index }}">

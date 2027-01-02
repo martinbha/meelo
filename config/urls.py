@@ -47,6 +47,7 @@ from apps.reconciliation.views import (
     MatchDetailView,
     MatchLinkView,
     MatchQueueView,
+    StatementListView,
 )
 from apps.reports.views import (
     AccountReportView,
@@ -167,6 +168,7 @@ urlpatterns = [
         ObservationActionView.as_view(),
         name="observation-action",
     ),
+    path("statements/", StatementListView.as_view(), name="statement-list"),
     path("reconciliation/", MatchQueueView.as_view(), name="match-queue"),
     path("reconciliation/link/", MatchLinkView.as_view(), name="match-link"),
     path("reconciliation/<uuid:pk>/", MatchDetailView.as_view(), name="match-detail"),

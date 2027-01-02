@@ -1,0 +1,43 @@
+{% extends base_template %}
+{% block title %}Card statements · Finance workspace{% endblock %}
+
+{% block content %}
+  <section aria-labelledby="statements-heading">
+    <h1 id="statements-heading">Card statements</h1>
+    <p class="field-help">
+      Read from statement screenshots. A statement total is never counted as spending:
+      the purchases in it are.
+    </p>
+    {% for row in rows %}
+      <article class="review-row">
+        <h2>{{ row.card|default:"Card not matched" }} · due {{ row.summary.statement.due_date }}</h2>
+        <dl class="row-values">
+          <dt>Period</dt><dd>{{ row.summary.statement.period_start }} to {{ row.summary.statement.period_end }}</dd>
+          <dt>Statement total</dt><dd>{{ row.summary.total.format }}</dd>
+          {% if row.summary.purchases %}
+            <dt>Purchases recorded</dt><dd>{{ row.summary.purchases.format }} ({{ row.summary.purchase_count }})</dd>
+            <dt>Not accounted for</dt><dd>{{ row.summary.gap.format }}</dd>
+          {% endif %}
+          <dt>Payment</dt>
+          <dd>
+            <span class="status-badge {% if row.summary.is_paid %}status-confirmed{% else %}status-pending{% endif %}">
+              {% if row.summary.is_paid %}Matching payment recorded{% else %}No payment for this exact amount{% endif %}
+            </span>
+            {% for payment in row.summary.payments %}
+              <br><a href="{% url 'transaction-detail' payment.transaction.pk %}">{{ payment.transaction.occurred_at }} · {{ payment.amount.format }}</a>{% if not payment.is_exact %} · different amount{% endif %}
+            {% endfor %}
+          </dd>
+        </dl>
+        <p><a href="{% url 'observation-review' row.summary.statement.source_document_id %}">{{ row.line_count }} row{{ row.line_count|pluralize }} listed on the statement</a></p>
+      </article>
+    {% empty %}
+      <p class="empty-state">No statements yet. Upload a card statement screenshot to add one.</p>
+    {% endfor %}
+    {% if rows %}
+      <p class="merge-help">
+        Installments, fees and purchases from earlier months can make the recorded
+        purchases differ from the total.
+      </p>
+    {% endif %}
+  </section>
+{% endblock %}
