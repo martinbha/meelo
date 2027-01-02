@@ -5,6 +5,7 @@ from datetime import date
 from typing import Any
 
 from apps.categorization.models import Category
+from apps.categorization.tree import children_by_parent, descendants
 from apps.core.value_objects import Money
 from apps.reconciliation.installments import live_plans, plan_state
 
@@ -31,11 +32,15 @@ def monthly_context(
     categories = category_breakdown(user, start=start, end=end, currency=currency, data_key=key)
     cards = instrument_activity(user, start=start, end=end, currency=currency, data_key=key)
     totals = {line.key: line.net_spending_minor for line in categories.lines}
+    children = children_by_parent(user)
     budgets = []
     for category in Category.objects.filter(user=user).exclude(monthly_budget_encrypted=""):
         limit = category.read_money_field("monthly_budget_encrypted", key=key)
         if limit.resolved_currency.code == currency:
-            spent = Money(totals.get(str(category.pk), 0), currency)
+            # A limit on a parent covers its subcategories, as its report line does.
+            spent = Money(
+                sum(totals.get(str(pk), 0) for pk in descendants(children, category.pk)), currency
+            )
             budgets.append(
                 (category.read_field("name_encrypted", key=key), spent, limit, limit - spent)
             )

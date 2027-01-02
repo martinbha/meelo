@@ -16,10 +16,9 @@ def children_by_parent(user: Any) -> dict[Any, list[Any]]:
     return children
 
 
-def with_descendants(user: Any, category_id: Any) -> set[Any]:
-    """A category and everything filed beneath it."""
+def descendants(children: dict[Any, list[Any]], category_id: Any) -> set[Any]:
+    """A category and everything beneath it, from an already loaded tree."""
 
-    children = children_by_parent(user)
     found: set[Any] = set()
     pending = [category_id]
     while pending:
@@ -28,3 +27,9 @@ def with_descendants(user: Any, category_id: Any) -> set[Any]:
             found.add(current)
             pending.extend(children.get(current, ()))
     return found
+
+
+def with_descendants(user: Any, category_id: Any) -> set[Any]:
+    """A category and everything filed beneath it."""
+
+    return descendants(children_by_parent(user), category_id)
