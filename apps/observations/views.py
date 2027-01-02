@@ -271,6 +271,7 @@ class ObservationActionView(LoginRequiredMixin, View):
             initial={
                 "financial_account_guess": observation.financial_account_guess_id,
                 "payment_instrument_guess": observation.payment_instrument_guess_id,
+                "category_guess": observation.category_guess_id,
             },
         )
         if not form.is_valid():

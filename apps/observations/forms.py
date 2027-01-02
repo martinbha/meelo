@@ -14,7 +14,7 @@ from django import forms
 
 from apps.categorization.models import Category
 from apps.core.form_fields import ReadableModelChoiceField
-from apps.core.ownership import owned_queryset, selectable
+from apps.core.ownership import selectable
 from apps.core.selection_labels import (
     category_label,
     financial_account_label,
@@ -58,7 +58,9 @@ class ObservationCorrectionForm(forms.Form):
         self.fields["payment_instrument_guess"].queryset = selectable(  # type: ignore[attr-defined]
             PaymentInstrument, user, keep=self.initial.get("payment_instrument_guess")
         )
-        self.fields["category_guess"].queryset = owned_queryset(Category, user)  # type: ignore[attr-defined]
+        self.fields["category_guess"].queryset = selectable(  # type: ignore[attr-defined]
+            Category, user, keep=self.initial.get("category_guess")
+        )
         if data_key is not None:
             self.fields["financial_account_guess"].set_label_builder(  # type: ignore[attr-defined]
                 lambda account: financial_account_label(account, user=user, data_key=data_key)

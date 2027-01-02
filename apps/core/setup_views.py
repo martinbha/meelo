@@ -295,7 +295,9 @@ def setup(request: HttpRequest, kind: str, pk: Any = None) -> HttpResponse:
                 FinancialAccount, user, keep=getattr(instance, f"{field}_id")
             )
     if kind == "category":
-        form.fields["parent"].queryset = Category.objects.filter(user=user).exclude(pk=instance.pk)
+        form.fields["parent"].queryset = selectable(
+            Category, user, keep=instance.parent_id
+        ).exclude(pk=instance.pk)
     if form.is_valid():
         before = copy(instance)
         search_key = request_search_key(request)

@@ -139,6 +139,9 @@ def _user_rule(transaction: CanonicalTransaction, user: Any) -> CategoryDecision
         CategoryRule.objects.filter(
             user_id=user.pk,
             is_active=True,
+            # An archived category is history. Rules keep pointing at it so that
+            # restoring it brings them back, but they stop filing anything new.
+            category__is_active=True,
             rule_type=CategoryRule.RuleType.MERCHANT_EXACT,
             merchant_pattern_blind_index=transaction.merchant_blind_index,
         ).filter(_scoped_to(transaction)),
@@ -155,6 +158,7 @@ def _card_rule(transaction: CanonicalTransaction, user: Any) -> CategoryDecision
         CategoryRule.objects.filter(
             user_id=user.pk,
             is_active=True,
+            category__is_active=True,
             rule_type=CategoryRule.RuleType.PAYMENT_INSTRUMENT,
             payment_instrument_id=transaction.payment_instrument_id,
         )
@@ -174,6 +178,7 @@ def _merchant_alias(transaction: CanonicalTransaction, user: Any) -> CategoryDec
             user_id=user.pk,
             alias_blind_index=transaction.merchant_blind_index,
             default_category__isnull=False,
+            default_category__is_active=True,
         )
         .filter(
             Q(payment_instrument_id=transaction.payment_instrument_id)
@@ -202,6 +207,7 @@ def _counterparty_rule(transaction: CanonicalTransaction, user: Any) -> Category
         CategoryRule.objects.filter(
             user_id=user.pk,
             is_active=True,
+            category__is_active=True,
             rule_type=CategoryRule.RuleType.COUNTERPARTY_EXACT,
             merchant_pattern_blind_index=transaction.counterparty_blind_index,
         ).filter(_scoped_to(transaction)),
@@ -227,6 +233,7 @@ def _prior_confirmation(transaction: CanonicalTransaction, user: Any) -> Categor
             merchant_blind_index=transaction.merchant_blind_index,
             category_source=CategorySource.MANUAL_OVERRIDE,
             category__isnull=False,
+            category__is_active=True,
         )
         .exclude(pk=transaction.pk)
         .order_by("-occurred_at", "-created_at")

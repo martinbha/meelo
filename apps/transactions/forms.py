@@ -75,7 +75,9 @@ class ManualTransactionForm(forms.Form):
         self.fields["payment_instrument"].queryset = selectable(  # type: ignore[attr-defined]
             PaymentInstrument, user, keep=instance.payment_instrument_id if instance else None
         )
-        self.fields["category"].queryset = Category.objects.filter(user=user)  # type: ignore[attr-defined]
+        self.fields["category"].queryset = selectable(  # type: ignore[attr-defined]
+            Category, user, keep=instance.category_id if instance else None
+        )
         if data_key is not None:
             self.fields["financial_account"].set_label_builder(  # type: ignore[attr-defined]
                 lambda account: financial_account_label(account, user=user, data_key=data_key)

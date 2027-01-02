@@ -12,7 +12,7 @@ from typing import Any
 from django import forms
 
 from apps.core.form_fields import ReadableModelChoiceField
-from apps.core.ownership import owned_queryset
+from apps.core.ownership import selectable
 from apps.core.selection_labels import category_label
 
 from .models import Category
@@ -37,7 +37,7 @@ class CategoryCorrectionForm(forms.Form):
 
     def __init__(self, *args: Any, user: Any, data_key: bytes | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.fields["category"].queryset = owned_queryset(Category, user)  # type: ignore[attr-defined]
+        self.fields["category"].queryset = selectable(Category, user)  # type: ignore[attr-defined]
         if data_key is not None:
             self.fields["category"].set_label_builder(  # type: ignore[attr-defined]
                 lambda category: category_label(category, user=user, data_key=data_key)

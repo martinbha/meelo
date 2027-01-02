@@ -93,4 +93,6 @@ def category_label(category: Any, *, user: Any, data_key: bytes) -> str:
     qualifiers = [category.get_category_type_display()]
     if category.is_system:
         qualifiers.append("System")
+    if not category.is_active:
+        qualifiers.append("Archived")
     return f"{path} · {' · '.join(qualifiers)}"
