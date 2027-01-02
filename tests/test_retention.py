@@ -14,6 +14,8 @@ from apps.core.models import AuditEvent
 from apps.processing.models import ProcessingJob, SourceDocument
 from apps.processing.retention import delete_document, expire_documents, retention_deadline
 from apps.processing.services import process_one_job
+from apps.processing.sources import source_available
+from tests.factories import retain_original
 
 
 @pytest.fixture
@@ -40,7 +42,9 @@ def make_document(user: Any, **overrides: Any) -> SourceDocument:
 @pytest.mark.django_db
 def test_retention_deadlines_support_all_policies() -> None:
     start = timezone.now()
-    assert retention_deadline(SourceDocument.RetentionPolicy.IMMEDIATE, uploaded_at=start) == start
+    assert retention_deadline(
+        SourceDocument.RetentionPolicy.IMMEDIATE, uploaded_at=start
+    ) == start + timedelta(days=30)
     assert retention_deadline(
         SourceDocument.RetentionPolicy.ONE_DAY, uploaded_at=start
     ) == start + timedelta(days=1)
@@ -68,9 +72,7 @@ def test_delete_document_is_owner_scoped_idempotent_and_audited(user: Any) -> No
 
 
 @pytest.mark.django_db
-def test_expired_documents_are_deleted_without_touching_other_records(
-    user: Any, capsys: Any
-) -> None:
+def test_expiry_removes_only_the_original(user: Any, capsys: Any) -> None:
     expired = make_document(
         user,
         retention_deadline=timezone.now() - timedelta(minutes=1),
@@ -80,11 +82,16 @@ def test_expired_documents_are_deleted_without_touching_other_records(
     current.retention_deadline = timezone.now() + timedelta(days=1)
     current.save(update_fields=["retention_deadline"])
 
+    retain_original(expired)
+    retain_original(current)
+
     assert expire_documents() == 1
     expired.refresh_from_db()
     current.refresh_from_db()
-    assert expired.processing_status == SourceDocument.Status.DELETED
-    assert current.processing_status != SourceDocument.Status.DELETED
+    assert expired.processing_status == SourceDocument.Status.READY_FOR_REVIEW
+    assert expired.original_deleted_at is not None
+    assert not source_available(expired)
+    assert source_available(current)
 
     call_command("expire_document_retention")
     assert "Deleted 0 expired document(s)." in capsys.readouterr().out

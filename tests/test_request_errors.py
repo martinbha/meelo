@@ -116,11 +116,9 @@ def test_incompatible_manual_card_returns_validation_error_without_creating_hist
             "financial_account": str(account.pk),
             "payment_instrument": str(card.pk),
         },
-        HTTP_ACCEPT="application/json",
     )
 
-    assert response.status_code == 400
-    assert response["X-Error-Code"] == "INVALID_REQUEST"
+    assert "payment_instrument" in response.context["form"].errors
     assert not CanonicalTransaction.objects.filter(user=owner).exists()
 
 

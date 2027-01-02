@@ -11,6 +11,7 @@ from apps.core.key_management import provision_user_data_key
 from apps.ocr.pipeline import OcrPipelineError
 from apps.processing.models import ProcessingJob, SourceDocument
 from apps.processing.services import process_one_job
+from apps.processing.sources import source_available
 from apps.processing.storage import document_directory
 from tests.factories import make_user
 
@@ -100,7 +101,9 @@ def test_transient_ocr_failure_preserves_file_until_retry(
     assert job.status == ProcessingJob.Status.QUEUED
     assert document.processing_attempt_count == 1
     assert document.next_processing_attempt_at == job.available_at
-    assert path.read_bytes() == image.getvalue()
+    # The plaintext file an older version left is now encrypted instead.
+    assert not path.exists()
+    assert source_available(document)
     from django.utils import timezone
 
     job.available_at = timezone.now()
@@ -109,7 +112,7 @@ def test_transient_ocr_failure_preserves_file_until_retry(
     assert process_one_job()
     document.refresh_from_db()
     assert document.processing_status == SourceDocument.Status.READY_FOR_REVIEW
-    assert not path.exists()
+    assert source_available(document)
     assert not path.parent.exists()
 
 
@@ -138,3 +141,4 @@ def test_exhausted_retry_leaves_document_failed_with_final_code(
     assert job.status == ProcessingJob.Status.FAILED
     assert job.last_error_code == "OCR_ENGINE_TIMEOUT"
     assert not path.exists()
+    assert not source_available(document)
