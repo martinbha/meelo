@@ -7,6 +7,7 @@ from uuid import UUID
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -34,6 +35,10 @@ from .forms import ManualTransactionForm
 from .history import CATEGORY_SOURCE_LABELS, category_history, ledger_legs
 from .models import CanonicalTransaction
 from .money import read_money
+
+#: Transactions shown per page.
+PAGE_SIZE = 50
+
 
 def _key_version(request: HttpRequest) -> int:
     """The version new envelopes are labelled with: the active key's."""
@@ -127,7 +132,11 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
             rows = self._drill_down(request, rows)
         if request.GET.get("status") in CanonicalTransaction.Status.values:
             rows = rows.filter(status=request.GET["status"])
-        transactions: list[Any] = list(rows)
+        # Paged before anything is decrypted: every row shown costs up to four
+        # decryptions, and a few years of history would cost thousands.
+        ordered = rows.order_by(*CanonicalTransaction._meta.ordering, "pk")
+        page = Paginator(ordered, PAGE_SIZE).get_page(request.GET.get("page"))
+        transactions: list[Any] = list(page.object_list)
         if transactions:
             key = request_data_key(request)
             for item in transactions:
@@ -143,11 +152,15 @@ class TransactionListView(LoginRequiredMixin, FormView):  # type: ignore[type-ar
                     if item.payment_instrument
                     else ""
                 )
+        query = request.GET.copy()
+        query.pop("page", None)
         return render(
             request,
             self.template_name,
             {
                 "transactions": transactions,
+                "page": page,
+                "query": query.urlencode(),
                 "draft_count": owned.filter(status=CanonicalTransaction.Status.DRAFT).count(),
             },
         )

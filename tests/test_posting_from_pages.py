@@ -186,6 +186,34 @@ def test_another_users_draft_cannot_be_confirmed(
     assert theirs.status == CanonicalTransaction.Status.DRAFT
 
 
+def test_the_list_decrypts_one_page_whatever_the_history(
+    owner: Any, client: Any, bank: FinancialAccount, monkeypatch: Any
+) -> None:
+    from apps.transactions import views
+
+    for _ in range(5):
+        record(client, bank, "purchase", 100)
+    monkeypatch.setattr(views, "PAGE_SIZE", 2)
+    original = views.read_money
+    read: list[Any] = []
+
+    def counting(transaction: Any, *args: Any, **kwargs: Any) -> Any:
+        read.append(transaction.pk)
+        return original(transaction, *args, **kwargs)
+
+    monkeypatch.setattr(views, "read_money", counting)
+    first = client.get(reverse("transaction-list"))
+    assert len(read) == len(first.context["transactions"]) == 2
+
+    seen = [
+        row.pk
+        for number in (1, 2, 3)
+        for row in client.get(reverse("transaction-list"), {"page": number}).context["transactions"]
+    ]
+    # Five entries and the opening balance, each shown once.
+    assert len(seen) == len(set(seen)) == 6
+
+
 def test_a_parent_budget_includes_its_subcategories(
     owner: Any, client: Any, bank: FinancialAccount
 ) -> None:

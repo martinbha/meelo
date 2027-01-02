@@ -28,6 +28,13 @@
           </li>
         {% endfor %}
       </ul>
+      {% if page.has_other_pages %}
+        <nav class="pagination" aria-label="Transaction pages">
+          {% if page.has_previous %}<a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">Newer</a>{% endif %}
+          <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}<a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">Older</a>{% endif %}
+        </nav>
+      {% endif %}
     {% else %}
       <p>No transactions yet.</p>
     {% endif %}
