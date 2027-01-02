@@ -52,6 +52,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "apps.core.middleware.RequestContextMiddleware",
+    "apps.core.htmx.HtmxMiddleware",
     "apps.core.middleware.ErrorHandlingMiddleware",
     # Outside the view layer, so the key is cleared even when a view raises.
     "apps.core.middleware.DataKeyScopeMiddleware",
@@ -87,6 +88,8 @@ TEMPLATES = [
         },
     },
 ]
+
+FORM_RENDERER = "apps.core.form_renderer.BootstrapRenderer"
 
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
