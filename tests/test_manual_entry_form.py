@@ -14,6 +14,11 @@ from apps.transactions.models import CanonicalTransaction
 from tests.factories import make_account, make_transaction
 from tests.test_pipeline_failure_modes import worker_user as worker_user
 
+
+def choices(form: Any, field: str) -> Any:
+    return form.fields[field].queryset
+
+
 pytestmark = pytest.mark.django_db
 
 
@@ -100,13 +105,13 @@ def test_review_pickers_offer_only_active_accounts_and_cards(owner: Any) -> None
     card = make_card(owner, active, is_active=False)
 
     form = ObservationCorrectionForm(user=owner)
-    assert list(form.fields["financial_account_guess"].queryset) == [active]
-    assert not form.fields["payment_instrument_guess"].queryset.exists()
-    assert list(ReviewActionForm(user=owner).fields["financial_account"].queryset) == [active]
+    assert list(choices(form, "financial_account_guess")) == [active]
+    assert not choices(form, "payment_instrument_guess").exists()
+    assert list(choices(ReviewActionForm(user=owner), "financial_account")) == [active]
 
     kept = ObservationCorrectionForm(
         user=owner,
         initial={"financial_account_guess": closed.pk, "payment_instrument_guess": card.pk},
     )
-    assert closed in kept.fields["financial_account_guess"].queryset
-    assert card in kept.fields["payment_instrument_guess"].queryset
+    assert closed in choices(kept, "financial_account_guess")
+    assert card in choices(kept, "payment_instrument_guess")

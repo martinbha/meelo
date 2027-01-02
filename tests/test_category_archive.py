@@ -15,6 +15,11 @@ from apps.transactions.forms import ManualTransactionForm
 from tests.factories import make_account, make_transaction, make_user
 from tests.test_pipeline_failure_modes import worker_user as worker_user
 
+
+def choices(form: Any, field: str) -> Any:
+    return form.fields[field].queryset
+
+
 pytestmark = pytest.mark.django_db
 
 
@@ -50,9 +55,9 @@ def test_archiving_hides_a_category_but_keeps_history_readable(owner: Any, clien
         CategoryCorrectionForm(user=owner),
         ManualTransactionForm(user=owner),
     ):
-        assert category not in form.fields["category"].queryset
+        assert category not in choices(form, "category")
     review = ObservationCorrectionForm(user=owner)
-    assert category not in review.fields["category_guess"].queryset
+    assert category not in choices(review, "category_guess")
     assert "Travel" in client.get(reverse("transaction-list")).content.decode()
     row.refresh_from_db()
     assert row.category == category
